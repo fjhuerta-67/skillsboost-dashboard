@@ -350,17 +350,30 @@ export const CurriculumBuilder: React.FC<CurriculumBuilderProps> = ({
     }
   };
 
+  const sumWeekMinutes = (w: CurriculumPlan['weeks'][number]): number =>
+    w.modules.reduce((acc, m) => acc + (Number(m.estimatedMinutes) || 0), 0);
+
+  const sumPlanMinutes = (plan: CurriculumPlan): number =>
+    plan.weeks.reduce((acc, w) => acc + sumWeekMinutes(w), 0);
+
+  const formatHrsAndMins = (mins: number): string => {
+    const hrs = Math.round((mins / 60) * 10) / 10;
+    return `${hrs} ${tr('hrs', 'hrs')} (${mins} min)`;
+  };
+
   const copyPlanMarkdown = () => {
     if (!activePlan) return;
     const cohortLabel = tData(activePlan.deployedTeamName || activePlan.team_name);
+    const totalMins = sumPlanMinutes(activePlan);
+    const totalHrs = Math.round((totalMins / 60) * 10) / 10;
     const lines = [
       tr(
         `# 🚀 Ruta de Aprendizaje: ${activePlan.targetRole}`,
         `# 🚀 Learning Path: ${activePlan.targetRole}`
       ),
       tr(
-        `Cohorte / Equipo: ${cohortLabel} | Duración: ${activePlan.weeksCount} semanas (${activePlan.hoursPerWeek} hrs/semana)`,
-        `Cohort / Team: ${cohortLabel} | Duration: ${activePlan.weeksCount} weeks (${activePlan.hoursPerWeek} hrs/week)`
+        `Cohorte / Equipo: ${cohortLabel} | Duración: ${activePlan.weeksCount} semanas • ${totalHrs} hrs totales (${totalMins} min | meta ~${activePlan.hoursPerWeek}h/sem)`,
+        `Cohort / Team: ${cohortLabel} | Duration: ${activePlan.weeksCount} weeks • ${totalHrs} hrs total (${totalMins} min | ~${activePlan.hoursPerWeek}h/wk target)`
       ),
       `\n${activePlan.executiveSummary}\n`,
       tr(
@@ -369,10 +382,11 @@ export const CurriculumBuilder: React.FC<CurriculumBuilderProps> = ({
       ),
     ];
     for (const w of activePlan.weeks) {
+      const wMins = sumWeekMinutes(w);
       lines.push(
         tr(
-          `## Semana ${w.weekNumber}: ${w.theme} (${w.totalMinutes} min)`,
-          `## Week ${w.weekNumber}: ${w.theme} (${w.totalMinutes} min)`
+          `## Semana ${w.weekNumber}: ${w.theme} — ${formatHrsAndMins(wMins)}`,
+          `## Week ${w.weekNumber}: ${w.theme} — ${formatHrsAndMins(wMins)}`
         )
       );
       for (const m of w.modules) {
@@ -649,8 +663,8 @@ export const CurriculumBuilder: React.FC<CurriculumBuilderProps> = ({
                       </div>
                       <div className="flex items-center justify-between gap-2 mt-1.5">
                         <span className="text-[10px] font-mono font-semibold text-[#9334E6]">
-                          {c.weeksCount} {tr('sem', 'wks')} • {c.hoursPerWeek}
-                          {tr('h/sem', 'h/wk')}
+                          {c.weeksCount} {tr('sem', 'wks')} •{' '}
+                          {Math.round((sumPlanMinutes(c) / 60) * 10) / 10} {tr('hrs', 'hrs')}
                         </span>
                         {comp && (
                           <span className="text-[10px] font-mono font-bold text-[#137333]">
@@ -703,7 +717,15 @@ export const CurriculumBuilder: React.FC<CurriculumBuilderProps> = ({
                     <div className="flex flex-wrap items-center gap-2 mb-1.5">
                       <span className="text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-[#F3E8FD] text-[#7627BB] border border-[#D7AEFB]">
                         {activePlan.weeksCount} {tr('Semanas', 'Weeks')} •{' '}
-                        {activePlan.hoursPerWeek} {tr('hrs/semana', 'hrs/week')}
+                        {formatHrsAndMins(sumPlanMinutes(activePlan))} {tr('totales', 'total')}
+                      </span>
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#F1F3F4] text-[#3C4043] border border-[#DADCE0]">
+                        {tr('Meta:', 'Target:')} ~{activePlan.hoursPerWeek} {tr('hrs/sem', 'hrs/wk')} (
+                        {Math.round(
+                          (sumPlanMinutes(activePlan) / Math.max(1, activePlan.weeks.length) / 60) *
+                            10
+                        ) / 10}{' '}
+                        {tr('h/sem reales', 'h/wk actual')})
                       </span>
                       <span className="text-[10px] font-mono text-[#5F6368]">
                         {tr('Cohorte:', 'Cohort:')}{' '}
@@ -836,6 +858,7 @@ export const CurriculumBuilder: React.FC<CurriculumBuilderProps> = ({
                   const weekComp = activeCompliance?.weeks.find(
                     (cw) => cw.weekNumber === week.weekNumber
                   );
+                  const weekMins = sumWeekMinutes(week);
                   return (
                     <div
                       key={week.weekNumber}
@@ -863,9 +886,9 @@ export const CurriculumBuilder: React.FC<CurriculumBuilderProps> = ({
                               {weekComp.completionRatePct}% {tr('completado', 'completed')}
                             </span>
                           )}
-                          <span className="flex items-center gap-1">
-                            <Clock className="w-3.5 h-3.5" />
-                            {week.totalMinutes} {tr('min est.', 'min est.')}
+                          <span className="flex items-center gap-1 font-semibold text-[#3C4043]">
+                            <Clock className="w-3.5 h-3.5 text-[#1A73E8]" />
+                            {formatHrsAndMins(weekMins)}
                           </span>
                         </div>
                       </div>
@@ -873,6 +896,10 @@ export const CurriculumBuilder: React.FC<CurriculumBuilderProps> = ({
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
                         {week.modules.map((mod, mIdx) => {
                           const modComp = weekComp?.modules[mIdx];
+                          const modHrsLabel =
+                            mod.estimatedMinutes >= 60
+                              ? `${Math.round((mod.estimatedMinutes / 60) * 10) / 10}h (${mod.estimatedMinutes} min)`
+                              : `${mod.estimatedMinutes} min`;
                           return (
                             <div
                               key={mIdx}
@@ -884,7 +911,7 @@ export const CurriculumBuilder: React.FC<CurriculumBuilderProps> = ({
                                     {tLabel(mod.content_type)}
                                   </span>
                                   <span className="text-[10px] font-mono text-[#5F6368]">
-                                    {tLabel(mod.level)} • {mod.estimatedMinutes} min
+                                    {tLabel(mod.level)} • {modHrsLabel}
                                   </span>
                                 </div>
                                 <h5 className="text-xs font-semibold text-[#202124] line-clamp-2">

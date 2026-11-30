@@ -822,22 +822,53 @@ REGLAS ESTRICTAS DE ESTILO Y FORMATO (OBLIGATORIAS):
       return s;
     };
 
-    const rankedCatalog = [...catalog]
-      .map((item) => ({ item, score: scoreCatalogItem(item) }))
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 60)
-      .map((x) => x.item);
-
-    const levelOrder: Record<string, number> = { introductory: 0, intermediate: 1, advanced: 2 };
-    rankedCatalog.sort(
-      (a, b) => (levelOrder[a.level || 'intermediate'] ?? 1) - (levelOrder[b.level || 'intermediate'] ?? 1)
-    );
+    const estimateItemMinutes = (c: (typeof catalog)[0]): number => {
+      if (typeof c.duration === 'number' && c.duration > 0) {
+        return Math.round(c.duration);
+      }
+      const t = (c.content_type || '').toLowerCase();
+      if (t === 'lab' || t.includes('lab')) return 45;
+      if (t === 'course' || t.includes('course')) return 75;
+      return 60;
+    };
 
     const targetMinutesPerWeek = Math.max(45, hoursPerWeek * 60);
-    const modulesPerWeek = Math.max(2, Math.min(4, Math.round(targetMinutesPerWeek / 45)));
+    const maxWeekBudget = Math.max(targetMinutesPerWeek + 15, Math.round(targetMinutesPerWeek * 1.15));
 
+    // Exclude multi-week umbrella "Path" containers if modular Courses/Labs exist,
+    // and avoid single monolithic courses that exceed 1.5x the entire weekly budget when alternatives exist
+    const modularPool = catalog.filter(
+      (c) =>
+        c.content_type !== 'Path' &&
+        estimateItemMinutes(c) <= Math.max(120, Math.round(targetMinutesPerWeek * 1.35))
+    );
+    const effectiveCatalog = modularPool.length >= weeksCount ? modularPool : catalog;
+
+    const levelOrder: Record<string, number> = {
+      introductory: 0,
+      fundamental: 0,
+      intermediate: 1,
+      advanced: 2,
+      expert: 2,
+    };
+
+    const scoredCandidates = [...effectiveCatalog]
+      .map((item) => ({
+        item,
+        score: scoreCatalogItem(item),
+        lvl: levelOrder[(item.level || 'intermediate').toLowerCase()] ?? 1,
+        estMin: estimateItemMinutes(item),
+      }))
+      .sort((a, b) => b.score - a.score || a.lvl - b.lvl);
+
+    // Take top relevant pool and order progressively (introductory -> intermediate -> advanced)
+    const poolSize = Math.min(scoredCandidates.length, Math.max(40, weeksCount * 8));
+    const progressivePool = scoredCandidates
+      .slice(0, poolSize)
+      .sort((a, b) => a.lvl - b.lvl || b.score - a.score);
+
+    const usedIds = new Set<string>();
     const weeks: CurriculumWeek[] = [];
-    let cursor = 0;
     const defaultThemes = isEn
       ? [
           'Core Foundations & Reference Architecture',
@@ -857,28 +888,71 @@ REGLAS ESTRICTAS DE ESTILO Y FORMATO (OBLIGATORIAS):
         ];
 
     for (let w = 1; w <= weeksCount; w++) {
-      const weekMods = [];
-      for (let m = 0; m < modulesPerWeek; m++) {
-        const chosen = rankedCatalog[cursor % Math.max(1, rankedCatalog.length)];
-        cursor++;
-        if (chosen) {
-          const estMin = chosen.duration || (chosen.content_type === 'Lab' ? 45 : 60);
+      const weekMods: CurriculumWeek['modules'] = [];
+      let weekMinutes = 0;
+
+      // Target difficulty band for this week (0 early, 1 mid, 2 late)
+      const progressRatio = weeksCount <= 1 ? 0.5 : (w - 1) / (weeksCount - 1);
+      const preferredLvl = progressRatio < 0.34 ? 0 : progressRatio < 0.72 ? 1 : 2;
+
+      const available = progressivePool
+        .filter((c) => !usedIds.has(c.item.content_id))
+        .sort((a, b) => {
+          const distA = Math.abs(a.lvl - preferredLvl);
+          const distB = Math.abs(b.lvl - preferredLvl);
+          if (distA !== distB) return distA - distB;
+          return b.score - a.score;
+        });
+
+      const candidates = available.length > 0 ? available : progressivePool;
+
+      for (const cand of candidates) {
+        if (weekMods.length >= 6) break;
+        if (weekMods.some((m) => m.content_id === cand.item.content_id)) continue;
+
+        if (weekMinutes + cand.estMin <= maxWeekBudget) {
+          usedIds.add(cand.item.content_id);
+          weekMinutes += cand.estMin;
           weekMods.push({
-            content_id: chosen.content_id,
-            name: chosen.name,
-            content_type: chosen.content_type,
+            content_id: cand.item.content_id,
+            name: cand.item.name,
+            content_type: cand.item.content_type,
             level:
-              chosen.level ||
-              (w === 1 ? 'introductory' : w === weeksCount ? 'advanced' : 'intermediate'),
-            category: chosen.category,
-            estimatedMinutes: estMin,
-            url: chosen.url || 'https://www.skills.google/catalog',
+              cand.item.level ||
+              (preferredLvl === 0 ? 'introductory' : preferredLvl === 2 ? 'advanced' : 'intermediate'),
+            category: cand.item.category,
+            estimatedMinutes: cand.estMin,
+            url: cand.item.url || 'https://www.skills.google/catalog',
             objective: isEn
-              ? `Master hands-on ${chosen.category} capabilities applied to the ${targetRole} role.`
-              : `Dominar habilidades prácticas de ${chosen.category} aplicadas al rol de ${targetRole}.`,
+              ? `Master hands-on ${cand.item.category} capabilities applied to the ${targetRole} role.`
+              : `Dominar habilidades prácticas de ${cand.item.category} aplicadas al rol de ${targetRole}.`,
           });
+          // Stop once we reach >= 85% of the target weekly budget so we don't over-pack
+          if (weekMinutes >= Math.round(targetMinutesPerWeek * 0.85)) {
+            break;
+          }
         }
       }
+
+      // Fallback if every remaining item exceeded maxWeekBudget (e.g., 1h/wk budget with 75m courses)
+      if (weekMods.length === 0 && candidates.length > 0) {
+        const shortest = [...candidates].sort((a, b) => a.estMin - b.estMin || b.score - a.score)[0];
+        usedIds.add(shortest.item.content_id);
+        weekMinutes = shortest.estMin;
+        weekMods.push({
+          content_id: shortest.item.content_id,
+          name: shortest.item.name,
+          content_type: shortest.item.content_type,
+          level: shortest.item.level || 'intermediate',
+          category: shortest.item.category,
+          estimatedMinutes: shortest.estMin,
+          url: shortest.item.url || 'https://www.skills.google/catalog',
+          objective: isEn
+            ? `Master hands-on ${shortest.item.category} capabilities applied to the ${targetRole} role.`
+            : `Dominar habilidades prácticas de ${shortest.item.category} aplicadas al rol de ${targetRole}.`,
+        });
+      }
+
       weeks.push({
         weekNumber: w,
         theme: defaultThemes[(w - 1) % defaultThemes.length],
@@ -887,22 +961,26 @@ REGLAS ESTRICTAS DE ESTILO Y FORMATO (OBLIGATORIAS):
       });
     }
 
+    const totalPlanMinutes = weeks.reduce((s, w) => s + w.totalMinutes, 0);
+    const totalPlanHours = Math.round((totalPlanMinutes / 60) * 10) / 10;
+
     let executiveSummary = isEn
-      ? `Structured ${weeksCount}-week learning path (${hoursPerWeek} hrs/week) tailored for ${displayTeamName} toward the "${targetRole}" role, prioritizing official hands-on modules from the Google Skills catalog.`
-      : `Ruta estructurada de ${weeksCount} semanas (${hoursPerWeek} hrs/semana) diseñada específicamente para ${displayTeamName} hacia el perfil "${targetRole}", priorizando módulos prácticos oficiales del catálogo de Google Skills.`;
+      ? `Structured ${weeksCount}-week learning path (${totalPlanHours} hrs total • ~${hoursPerWeek} hrs/week target) tailored for ${displayTeamName} toward the "${targetRole}" role, prioritizing official hands-on modules from the Google Skills catalog.`
+      : `Ruta estructurada de ${weeksCount} semanas (${totalPlanHours} hrs totales • meta ~${hoursPerWeek} hrs/semana) diseñada específicamente para ${displayTeamName} hacia el perfil "${targetRole}", priorizando módulos prácticos oficiales del catálogo de Google Skills.`;
     let usedModel = this.model;
 
     if (this.ai) {
       try {
         const aiPrompt = isEn
           ? `You are a Google Cloud Learning Architect.
-The following curriculum structure has been selected from the official Google Skills catalog for team "${displayTeamName}" targeting role "${targetRole}" (${weeksCount} weeks, ${hoursPerWeek}h/week). Detected team skill gaps: ${teamGaps.join(', ')}.
+The following curriculum structure has been selected from the official Google Skills catalog for team "${displayTeamName}" targeting role "${targetRole}" (${weeksCount} weeks, ${totalPlanHours} total hours across the program, ~${hoursPerWeek}h/week target). Detected team skill gaps: ${teamGaps.join(', ')}.
 
 Selected weeks and modules:
 ${JSON.stringify(
   weeks.map((w) => ({
     weekNumber: w.weekNumber,
-    modules: w.modules.map((m) => m.name),
+    totalMinutes: w.totalMinutes,
+    modules: w.modules.map((m) => `${m.name} (${m.estimatedMinutes} min)`),
   })),
   null,
   2
@@ -910,20 +988,21 @@ ${JSON.stringify(
 
 Return EXCLUSIVELY a valid JSON object (no \`\`\` blocks) in ENGLISH:
 {
-  "executiveSummary": "2-3 sentence executive summary explaining the strategic impact of this roadmap for the team.",
+  "executiveSummary": "2-3 sentence executive summary explaining the strategic impact of this ${totalPlanHours}-hour (${weeksCount}-week) roadmap for the team.",
   "weekThemes": ["Compelling Week 1 Title", "Compelling Week 2 Title"],
   "moduleObjectives": [
     ["1-line practical objective for week 1 module 1"]
   ]
 }`
           : `Eres un Arquitecto de Aprendizaje Google Cloud.
-Se ha seleccionado la siguiente estructura curricular real del catálogo de Google Skills para el equipo "${displayTeamName}" con el rol objetivo "${targetRole}" (${weeksCount} semanas, ${hoursPerWeek}h/semana). Brechas detectadas del equipo: ${teamGaps.join(', ')}.
+Se ha seleccionado la siguiente estructura curricular real del catálogo de Google Skills para el equipo "${displayTeamName}" con el rol objetivo "${targetRole}" (${weeksCount} semanas, ${totalPlanHours} horas totales en el programa, meta ~${hoursPerWeek}h/semana). Brechas detectadas del equipo: ${teamGaps.join(', ')}.
 
 Semanas y cursos seleccionados:
 ${JSON.stringify(
   weeks.map((w) => ({
     weekNumber: w.weekNumber,
-    modules: w.modules.map((m) => m.name),
+    totalMinutes: w.totalMinutes,
+    modules: w.modules.map((m) => `${m.name} (${m.estimatedMinutes} min)`),
   })),
   null,
   2
@@ -931,7 +1010,7 @@ ${JSON.stringify(
 
 Devuelve EXCLUSIVAMENTE un objeto JSON válido (sin bloques markdown \`\`\`) con esta estructura exacta en Español:
 {
-  "executiveSummary": "Resumen ejecutivo de 2-3 oraciones explicando el impacto estratégico de esta ruta para el equipo.",
+  "executiveSummary": "Resumen ejecutivo de 2-3 oraciones explicando el impacto estratégico de esta ruta de ${totalPlanHours} horas (${weeksCount} semanas) para el equipo.",
   "weekThemes": ["Título atractivo Semana 1", "Título atractivo Semana 2"],
   "moduleObjectives": [
     ["Objetivo práctico de 1 línea para módulo 1 de semana 1"]

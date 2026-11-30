@@ -23,6 +23,15 @@ import {
   OrganizationOfficialStats,
   SyncStatus,
   ApiConfig,
+  AdminAuditLogEntry,
+  AdminSkillsOverview,
+  AdminTeamOverviewItem,
+  CurriculumComplianceResponse,
+  CurriculumCompliancePlanReport,
+  CurriculumWeekCompliance,
+  CurriculumLearnerProgress,
+  ActivityTrackingResponse,
+  EnrichedTrackingActivity,
 } from '../types';
 import { MOCK_CATALOG, MOCK_TEAMS, MOCK_MEMBERS, generateMockActivities } from './mock-data';
 import { formatNameFromEmail } from './skills-client';
@@ -63,6 +72,7 @@ interface DatabaseSchema {
   activities: LearningActivity[];
   goals?: TeamGoalConfig[];
   curricula?: CurriculumPlan[];
+  adminLogs?: AdminAuditLogEntry[];
   syncStatus: SyncStatus;
 }
 
@@ -3090,6 +3100,783 @@ class StorageService {
       voucherReadyCandidates: certs.certificationReadyCount,
       advancedProgressCandidates: advCount,
       teamSeatBreakdown,
+    };
+  }
+
+  // ==========================================
+  // DASHBOARD 12: GOOGLE SKILLS ADMIN CONSOLE
+  // ==========================================
+
+  public recordAdminLog(entry: Omit<AdminAuditLogEntry, 'id' | 'timestamp'>): AdminAuditLogEntry {
+    const data = this.getData();
+    if (!Array.isArray(data.adminLogs)) data.adminLogs = [];
+    const created: AdminAuditLogEntry = {
+      ...entry,
+      id: `adm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: new Date().toISOString(),
+    };
+    data.adminLogs = [created, ...data.adminLogs].slice(0, 60);
+    this.persist();
+    return created;
+  }
+
+  public upsertTeamRecord(params: {
+    name: string;
+    slug: string;
+    description: string;
+    active?: boolean;
+  }): Team {
+    const data = this.getData();
+    const cleanSlug = params.slug
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    const existingIdx = data.teams.findIndex((t) => t.slug === cleanSlug);
+    const memberCount = data.members.filter((m) => m.team_slug === cleanSlug).length;
+
+    const record: Team = {
+      name: params.name.trim(),
+      slug: cleanSlug,
+      description: (params.description || '').trim(),
+      active: params.active !== undefined ? params.active : true,
+      member_count: memberCount,
+    };
+
+    if (existingIdx >= 0) {
+      data.teams[existingIdx] = {
+        ...data.teams[existingIdx],
+        ...record,
+      };
+    } else {
+      data.teams = [record, ...data.teams];
+    }
+
+    if (data.syncStatus?.counts) {
+      data.syncStatus.counts.teams = data.teams.length;
+    }
+
+    this.persist();
+    return record;
+  }
+
+  public updateTeamRecord(
+    slug: string,
+    updates: { name?: string; description?: string; active?: boolean }
+  ): Team | null {
+    const data = this.getData();
+    const cleanSlug = slug.trim();
+    const idx = data.teams.findIndex((t) => t.slug === cleanSlug);
+    if (idx < 0) return null;
+
+    const current = data.teams[idx];
+    const updated: Team = {
+      ...current,
+      ...(updates.name !== undefined ? { name: updates.name.trim() } : {}),
+      ...(updates.description !== undefined ? { description: updates.description.trim() } : {}),
+      ...(updates.active !== undefined ? { active: updates.active } : {}),
+    };
+    data.teams[idx] = updated;
+    this.persist();
+    return updated;
+  }
+
+  public enrollTeamMembersRecords(
+    teamSlug: string,
+    emails: string[],
+    assignLicense: boolean
+  ): { added: number; updated: number; totalTeamMembers: number } {
+    const data = this.getData();
+    const team = data.teams.find((t) => t.slug === teamSlug);
+    const teamName = team?.name || teamSlug;
+    let added = 0;
+    let updated = 0;
+
+    const uniqueEmails = Array.from(
+      new Set(
+        emails
+          .map((e) => (e || '').trim().toLowerCase())
+          .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))
+      )
+    );
+
+    for (const email of uniqueEmails) {
+      const existingInTeam = data.members.find(
+        (m) => m.email.toLowerCase() === email && m.team_slug === teamSlug
+      );
+      if (existingInTeam) {
+        if (assignLicense && existingInTeam.status !== 'active') {
+          existingInTeam.status = 'active';
+          updated++;
+        }
+      } else {
+        const existingAny = data.members.find((m) => m.email.toLowerCase() === email);
+        const fullName = formatNameFromEmail(email);
+        const parts = fullName.split(' ');
+        const firstName = existingAny?.first_name || parts[0] || 'Colaborador';
+        const lastName = existingAny?.last_name || parts.slice(1).join(' ') || '';
+        data.members.push({
+          first_name: firstName,
+          last_name: lastName,
+          email,
+          status: assignLicense ? 'active' : existingAny?.status || 'pending',
+          team_slug: teamSlug,
+          team_name: teamName,
+        });
+        added++;
+      }
+
+      if (assignLicense) {
+        for (const m of data.members) {
+          if (m.email.toLowerCase() === email && m.status !== 'active') {
+            m.status = 'active';
+          }
+        }
+      }
+    }
+
+    const totalTeamMembers = data.members.filter((m) => m.team_slug === teamSlug).length;
+    if (team) {
+      team.member_count = totalTeamMembers;
+    }
+    if (data.syncStatus?.counts) {
+      data.syncStatus.counts.members = new Set(
+        data.members.map((m) => m.email.toLowerCase())
+      ).size;
+    }
+
+    this.persist();
+    return { added, updated, totalTeamMembers };
+  }
+
+  public updateTeamMemberLicenses(
+    teamSlug: string,
+    emails: string[],
+    action: 'assign' | 'remove'
+  ): { updated: number } {
+    const data = this.getData();
+    const targetSet = new Set(emails.map((e) => (e || '').trim().toLowerCase()).filter(Boolean));
+    let updated = 0;
+
+    for (const m of data.members) {
+      const lower = (m.email || '').toLowerCase();
+      if (!targetSet.has(lower)) continue;
+      if (teamSlug !== 'org-all' && m.team_slug !== teamSlug) continue;
+      const nextStatus: Member['status'] = action === 'assign' ? 'active' : 'revoked';
+      if (m.status !== nextStatus) {
+        m.status = nextStatus;
+        updated++;
+      }
+    }
+
+    // If assigning licenses to emails not yet registered in team, enroll them automatically
+    if (action === 'assign' && teamSlug !== 'org-all') {
+      const existingInTeam = new Set(
+        data.members
+          .filter((m) => m.team_slug === teamSlug)
+          .map((m) => m.email.toLowerCase())
+      );
+      const missing = Array.from(targetSet).filter((e) => !existingInTeam.has(e));
+      if (missing.length > 0) {
+        const enrolled = this.enrollTeamMembersRecords(teamSlug, missing, true);
+        updated += enrolled.added;
+        return { updated };
+      }
+    }
+
+    this.persist();
+    return { updated };
+  }
+
+  public async getAdminSkillsOverview(isLiveConfigured: boolean): Promise<AdminSkillsOverview> {
+    const data = this.getData();
+    const idx = this.getIndex();
+    const apiCfg = this.getApiConfig();
+    const contractedLicenses = apiCfg.contractedLicenses || 2000;
+    const curricula = data.curricula || [];
+
+    const uniqueActiveEmails = new Set<string>();
+    const uniquePendingEmails = new Set<string>();
+    for (const m of data.members) {
+      const lower = (m.email || '').toLowerCase();
+      if (!lower) continue;
+      if (m.status === 'active') uniqueActiveEmails.add(lower);
+      else if (m.status === 'pending') uniquePendingEmails.add(lower);
+    }
+
+    // Remove emails that are active in at least one team from pending count
+    for (const activeEmail of uniqueActiveEmails) {
+      uniquePendingEmails.delete(activeEmail);
+    }
+
+    const teamsOverview: AdminTeamOverviewItem[] = data.teams.map((t) => {
+      const teamMembersMap = new Map<string, Member>();
+      for (const m of data.members) {
+        if (m.team_slug === t.slug && m.email) {
+          const lower = m.email.toLowerCase();
+          if (!teamMembersMap.has(lower) || m.status === 'active') {
+            teamMembersMap.set(lower, m);
+          }
+        }
+      }
+
+      const memberItems = Array.from(teamMembersMap.values()).map((m) => {
+        const lower = m.email.toLowerCase();
+        const acts = idx.activitiesByEmail.get(lower) || [];
+        let completedActivities = 0;
+        let minutes = 0;
+        let lastDate: string | null = null;
+        for (const a of acts) {
+          if (isSuccessfulCompletion(a)) completedActivities++;
+          minutes += Number(a['Learning time (minutes)']) || 0;
+          const d = a['Date completed'] || a['Date started'] || '';
+          if (d && (!lastDate || d > lastDate)) {
+            lastDate = d;
+          }
+        }
+        const displayName =
+          `${m.first_name || ''} ${m.last_name || ''}`.trim() || formatNameFromEmail(m.email);
+        return {
+          email: m.email,
+          name: displayName,
+          status: m.status || 'active',
+          completedActivities,
+          hoursSpent: Number((minutes / 60).toFixed(1)),
+          lastActivityDate: lastDate ? lastDate.slice(0, 10) : null,
+        };
+      });
+
+      memberItems.sort((a, b) => b.completedActivities - a.completedActivities);
+
+      const activeLicenses = memberItems.filter((m) => m.status === 'active').length;
+      const pendingMembers = memberItems.filter((m) => m.status === 'pending').length;
+      const revokedMembers = memberItems.filter((m) => m.status === 'revoked').length;
+      const linkedCurriculaCount = curricula.filter(
+        (c) => c.deployedTeamSlug === t.slug || c.team_slug === t.slug
+      ).length;
+
+      return {
+        slug: t.slug,
+        name: t.name,
+        description: t.description || '',
+        active: t.active !== false,
+        totalMembers: memberItems.length,
+        activeLicenses,
+        pendingMembers,
+        revokedMembers,
+        linkedCurriculaCount,
+        members: memberItems,
+      };
+    });
+
+    const totalAssignedLicenses = uniqueActiveEmails.size;
+
+    return {
+      mode: isLiveConfigured ? 'live' : 'demo',
+      organizationSlug: apiCfg.organizationSlug || 'organizacion-demo',
+      contractedLicenses,
+      totalAssignedLicenses,
+      availableLicenses: Math.max(0, contractedLicenses - totalAssignedLicenses),
+      pendingInvitations: uniquePendingEmails.size,
+      totalTeams: teamsOverview.length,
+      teams: teamsOverview,
+      auditLogs: data.adminLogs || [],
+    };
+  }
+
+  // ==========================================
+  // DASHBOARD 13: CURRICULUM COMPLIANCE & ACTIVITY TRACKING
+  // ==========================================
+
+  private normalizeMatchKey(val: string | undefined | null): string {
+    return (val || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  }
+
+  public async computeCurriculumCompliance(
+    filterPlanId?: string
+  ): Promise<CurriculumComplianceResponse> {
+    const data = this.getData();
+    const idx = this.getIndex();
+    const curricula = data.curricula || [];
+    const selectedPlans = filterPlanId
+      ? curricula.filter((c) => c.id === filterPlanId)
+      : curricula;
+
+    const reports: CurriculumCompliancePlanReport[] = selectedPlans.map((plan) => {
+      const effectiveSlug = plan.deployedTeamSlug || plan.team_slug || 'org-all';
+      const effectiveTeamName =
+        effectiveSlug === 'org-all'
+          ? 'Toda la Organización'
+          : idx.teamNameBySlug.get(effectiveSlug) || plan.deployedTeamName || plan.team_name;
+
+      // Resolve target learner emails for this cohort/team
+      const learnerEmailsMap = new Map<string, Member>();
+      if (effectiveSlug === 'org-all') {
+        for (const m of data.members) {
+          if (!m.email) continue;
+          const lower = m.email.toLowerCase();
+          if (!learnerEmailsMap.has(lower) || m.status === 'active') {
+            learnerEmailsMap.set(lower, m);
+          }
+        }
+        // Include activity-only learners if org-all
+        for (const email of idx.activitiesByEmail.keys()) {
+          if (!learnerEmailsMap.has(email)) {
+            learnerEmailsMap.set(email, {
+              first_name: '',
+              last_name: '',
+              email,
+              status: 'active',
+              team_slug: ORG_GENERAL_TEAM_SLUG,
+            });
+          }
+        }
+      } else {
+        for (const m of data.members) {
+          if (m.team_slug === effectiveSlug && m.email) {
+            const lower = m.email.toLowerCase();
+            if (!learnerEmailsMap.has(lower) || m.status === 'active') {
+              learnerEmailsMap.set(lower, m);
+            }
+          }
+        }
+      }
+
+      const targetEmails = Array.from(learnerEmailsMap.keys());
+      const targetLearnersCount = targetEmails.length;
+
+      // Flatten curriculum modules with normalized keys
+      const allPlanModules = plan.weeks.flatMap((w) =>
+        w.modules.map((mod) => ({
+          weekNumber: w.weekNumber,
+          mod,
+          normId: (mod.content_id || '').trim().toLowerCase(),
+          normName: this.normalizeMatchKey(mod.name),
+          completedSet: new Set<string>(),
+          startedSet: new Set<string>(),
+        }))
+      );
+
+      const totalModules = allPlanModules.length;
+      const learnerProgressList: CurriculumLearnerProgress[] = [];
+      let totalMinutesInCurriculum = 0;
+
+      for (const email of targetEmails) {
+        const memberObj = learnerEmailsMap.get(email)!;
+        const userActs = idx.activitiesByEmail.get(email) || [];
+        let completedModules = 0;
+        let inProgressModules = 0;
+        let learnerMinutes = 0;
+        let scoreSum = 0;
+        let scoreCount = 0;
+        let lastDate: string | null = null;
+
+        for (const pm of allPlanModules) {
+          const matchingActs = userActs.filter((a) => {
+            const actId = (a['Content ID'] || '').trim().toLowerCase();
+            if (pm.normId && actId && actId === pm.normId) return true;
+            const actName = this.normalizeMatchKey(a.Activity);
+            return Boolean(pm.normName && actName && actName === pm.normName);
+          });
+
+          if (matchingActs.length > 0) {
+            pm.startedSet.add(email);
+            const passed = matchingActs.some((a) => isSuccessfulCompletion(a));
+            if (passed) {
+              completedModules++;
+              pm.completedSet.add(email);
+            } else {
+              inProgressModules++;
+            }
+
+            for (const ma of matchingActs) {
+              learnerMinutes += Number(ma['Learning time (minutes)']) || 0;
+              const given = parseFloat(ma['Given Score']);
+              const max = parseFloat(ma['Maximum Score']);
+              if (!isNaN(given) && !isNaN(max) && max > 0) {
+                scoreSum += (given / max) * 100;
+                scoreCount++;
+              }
+              const d = ma['Date completed'] || ma['Date started'] || '';
+              if (d && (!lastDate || d > lastDate)) {
+                lastDate = d;
+              }
+            }
+          }
+        }
+
+        totalMinutesInCurriculum += learnerMinutes;
+        const progressPct =
+          totalModules > 0 ? Math.round((completedModules / totalModules) * 100) : 0;
+
+        let statusLabel: CurriculumLearnerProgress['statusLabel'] = 'Sin Iniciar';
+        if (totalModules > 0 && completedModules >= totalModules) {
+          statusLabel = 'Completada';
+        } else if (progressPct >= 50) {
+          statusLabel = 'Avanzado';
+        } else if (completedModules > 0 || inProgressModules > 0) {
+          statusLabel = 'En Curso';
+        }
+
+        const displayName =
+          `${memberObj.first_name || ''} ${memberObj.last_name || ''}`.trim() ||
+          formatNameFromEmail(memberObj.email);
+        const memberTeamSlug = memberObj.team_slug || effectiveSlug;
+        const memberTeamName =
+          idx.teamNameBySlug.get(memberTeamSlug) || memberObj.team_name || effectiveTeamName;
+
+        learnerProgressList.push({
+          email: memberObj.email,
+          name: displayName,
+          team_name: memberTeamName,
+          licenseStatus: memberObj.status || 'active',
+          completedModules,
+          inProgressModules,
+          totalModules,
+          progressPct,
+          hoursInCurriculum: Number((learnerMinutes / 60).toFixed(1)),
+          avgScore: scoreCount > 0 ? Math.round(scoreSum / scoreCount) : 0,
+          lastActivityDate: lastDate ? lastDate.slice(0, 10) : null,
+          statusLabel,
+        });
+      }
+
+      learnerProgressList.sort(
+        (a, b) =>
+          b.progressPct - a.progressPct ||
+          b.completedModules - a.completedModules ||
+          b.hoursInCurriculum - a.hoursInCurriculum
+      );
+
+      const denomLearners = Math.max(1, targetLearnersCount);
+      const weeksCompliance: CurriculumWeekCompliance[] = plan.weeks.map((w) => {
+        const weekTrackers = allPlanModules.filter((pm) => pm.weekNumber === w.weekNumber);
+        const mods = weekTrackers.map((pm) => {
+          const completedLearnersCount = pm.completedSet.size;
+          const startedLearnersCount = pm.startedSet.size;
+          const completionRatePct =
+            targetLearnersCount > 0
+              ? Math.round((completedLearnersCount / denomLearners) * 100)
+              : 0;
+          return {
+            ...pm.mod,
+            completedLearnersCount,
+            startedLearnersCount,
+            completionRatePct,
+          };
+        });
+        const weekAvgPct =
+          mods.length > 0
+            ? Math.round(mods.reduce((acc, m) => acc + m.completionRatePct, 0) / mods.length)
+            : 0;
+        return {
+          weekNumber: w.weekNumber,
+          theme: w.theme,
+          totalMinutes: w.totalMinutes,
+          completionRatePct: weekAvgPct,
+          modules: mods,
+        };
+      });
+
+      const completedLearnersCount = learnerProgressList.filter(
+        (l) => l.statusLabel === 'Completada'
+      ).length;
+      const inProgressLearnersCount = learnerProgressList.filter(
+        (l) => l.statusLabel === 'Avanzado' || l.statusLabel === 'En Curso'
+      ).length;
+      const notStartedLearnersCount = learnerProgressList.filter(
+        (l) => l.statusLabel === 'Sin Iniciar'
+      ).length;
+      const overallCompletionPct =
+        learnerProgressList.length > 0
+          ? Math.round(
+              learnerProgressList.reduce((acc, l) => acc + l.progressPct, 0) /
+                learnerProgressList.length
+            )
+          : 0;
+
+      return {
+        planId: plan.id,
+        targetRole: plan.targetRole,
+        team_slug: effectiveSlug,
+        team_name: effectiveTeamName,
+        deployedTeamSlug: plan.deployedTeamSlug,
+        deployedAt: plan.deployedAt,
+        deploymentMode: plan.deploymentMode,
+        weeksCount: plan.weeksCount,
+        hoursPerWeek: plan.hoursPerWeek,
+        totalModules,
+        targetLearnersCount,
+        completedLearnersCount,
+        inProgressLearnersCount,
+        notStartedLearnersCount,
+        overallCompletionPct,
+        totalHoursInvested: Number((totalMinutesInCurriculum / 60).toFixed(1)),
+        weeks: weeksCompliance,
+        learners: learnerProgressList.slice(0, 250),
+      };
+    });
+
+    return { plans: reports };
+  }
+
+  public async computeActivityTrackingStats(filters?: {
+    q?: string;
+    teamSlug?: string;
+    activityType?: string;
+    category?: string;
+    status?: 'all' | 'passed' | 'in_progress' | 'failed';
+    startDate?: string;
+    endDate?: string;
+    page?: number;
+    pageSize?: number;
+  }): Promise<ActivityTrackingResponse> {
+    const data = this.getData();
+    const idx = this.getIndex();
+
+    const catalogUrlByName = new Map<string, string>();
+    for (const c of data.catalog) {
+      if (c.url && c.name) {
+        catalogUrlByName.set(this.normalizeMatchKey(c.name), c.url);
+      }
+    }
+
+    const qLower = (filters?.q || '').trim().toLowerCase();
+    const teamFilter = (filters?.teamSlug || 'all').trim();
+    const typeFilter = (filters?.activityType || 'all').trim();
+    const categoryFilter = (filters?.category || 'all').trim();
+    const statusFilter = filters?.status || 'all';
+    const startDate = (filters?.startDate || '').trim();
+    const endDate = (filters?.endDate || '').trim();
+    const page = Math.max(1, Number(filters?.page) || 1);
+    const pageSize = Math.min(200, Math.max(10, Number(filters?.pageSize) || 50));
+
+    const availableTypesSet = new Set<string>();
+    const availableCategoriesSet = new Set<string>(CORE_CATEGORIES);
+
+    const matched: EnrichedTrackingActivity[] = [];
+    let passedCount = 0;
+    let inProgressCount = 0;
+    let failedCount = 0;
+    let totalMinutes = 0;
+    let scoreSum = 0;
+    let scoreCount = 0;
+    const learnerSet = new Set<string>();
+    const timelineMap = new Map<string, { started: number; passed: number; minutes: number }>();
+    const byTypeMap = new Map<
+      string,
+      { total: number; passed: number; inProgressOrFailed: number; minutes: number }
+    >();
+    const byCategoryMap = new Map<string, { total: number; passed: number; minutes: number }>();
+
+    for (let i = 0; i < data.activities.length; i++) {
+      const a = data.activities[i];
+      const actType = a['Activity Type'] || 'Course';
+      availableTypesSet.add(actType);
+
+      const catItem = a['Content ID'] ? idx.catalogById.get(a['Content ID']) : undefined;
+      const category = a.category || catItem?.category || 'Cloud Infrastructure';
+      availableCategoriesSet.add(category);
+
+      const emailLower = (a.Member || '').toLowerCase();
+      const memberSlugs = idx.memberTeamSlugs.get(emailLower);
+      const primaryTeamSlug =
+        a.team_slug ||
+        (memberSlugs && memberSlugs.size > 0
+          ? Array.from(memberSlugs)[0]
+          : ORG_GENERAL_TEAM_SLUG);
+
+      // Team filter check
+      if (teamFilter !== 'all') {
+        const belongsToTeam =
+          primaryTeamSlug === teamFilter || Boolean(memberSlugs && memberSlugs.has(teamFilter));
+        if (!belongsToTeam) continue;
+      }
+
+      if (typeFilter !== 'all' && actType !== typeFilter) continue;
+      if (categoryFilter !== 'all' && category !== categoryFilter) continue;
+
+      const isPassed = isSuccessfulCompletion(a);
+      const hasCompletedDate = Boolean((a['Date completed'] || '').trim());
+      const statusLabel: EnrichedTrackingActivity['statusLabel'] = isPassed
+        ? 'Aprobado'
+        : hasCompletedDate
+        ? 'No Aprobado'
+        : 'En Curso';
+
+      if (statusFilter === 'passed' && statusLabel !== 'Aprobado') continue;
+      if (statusFilter === 'in_progress' && statusLabel !== 'En Curso') continue;
+      if (statusFilter === 'failed' && statusLabel !== 'No Aprobado') continue;
+
+      const dateRef = (a['Date completed'] || a['Date started'] || '').slice(0, 10);
+      if (startDate && dateRef && dateRef < startDate) continue;
+      if (endDate && dateRef && dateRef > endDate) continue;
+
+      const memberObj = idx.memberByEmail.get(emailLower);
+      const memberName =
+        a.memberName ||
+        (memberObj ? `${memberObj.first_name || ''} ${memberObj.last_name || ''}`.trim() : '') ||
+        formatNameFromEmail(a.Member || '');
+      const teamName =
+        idx.teamNameBySlug.get(primaryTeamSlug) || a.team_name || ORG_GENERAL_TEAM_NAME;
+
+      if (qLower) {
+        const hay = `${memberName} ${emailLower} ${a.Activity || ''} ${
+          a['Parent Name'] || ''
+        } ${teamName}`.toLowerCase();
+        if (!hay.includes(qLower)) continue;
+      }
+
+      const minutes = Number(a['Learning time (minutes)']) || 0;
+      totalMinutes += minutes;
+      if (emailLower) learnerSet.add(emailLower);
+
+      if (statusLabel === 'Aprobado') passedCount++;
+      else if (statusLabel === 'No Aprobado') failedCount++;
+      else inProgressCount++;
+
+      const givenNum = parseFloat(a['Given Score']);
+      const maxNum = parseFloat(a['Maximum Score']);
+      let scorePct: number | null = null;
+      if (!isNaN(givenNum) && !isNaN(maxNum) && maxNum > 0) {
+        scorePct = Math.round((givenNum / maxNum) * 100);
+        scoreSum += scorePct;
+        scoreCount++;
+      }
+
+      // Timeline aggregation by YYYY-MM (or YYYY-MM-DD when <= 60 days)
+      const startKey = (a['Date started'] || a['Date completed'] || '').slice(0, 10);
+      if (startKey) {
+        const bucketKey = startKey.slice(0, 7); // YYYY-MM clean executive buckets
+        const cur = timelineMap.get(bucketKey) || { started: 0, passed: 0, minutes: 0 };
+        cur.started += 1;
+        if (isPassed) cur.passed += 1;
+        cur.minutes += minutes;
+        timelineMap.set(bucketKey, cur);
+      }
+
+      // By Type aggregation
+      const tEntry = byTypeMap.get(actType) || {
+        total: 0,
+        passed: 0,
+        inProgressOrFailed: 0,
+        minutes: 0,
+      };
+      tEntry.total += 1;
+      if (isPassed) tEntry.passed += 1;
+      else tEntry.inProgressOrFailed += 1;
+      tEntry.minutes += minutes;
+      byTypeMap.set(actType, tEntry);
+
+      // By Category aggregation
+      const cEntry = byCategoryMap.get(category) || { total: 0, passed: 0, minutes: 0 };
+      cEntry.total += 1;
+      if (isPassed) cEntry.passed += 1;
+      cEntry.minutes += minutes;
+      byCategoryMap.set(category, cEntry);
+
+      const deepLinkUrl =
+        a['Content Url'] ||
+        catItem?.url ||
+        catalogUrlByName.get(this.normalizeMatchKey(a.Activity)) ||
+        `https://www.skills.google/catalog?keywords=${encodeURIComponent(a.Activity || '')}`;
+
+      matched.push({
+        id: a.id || `act-${i}`,
+        memberEmail: a.Member,
+        memberName,
+        team_slug: primaryTeamSlug,
+        team_name: teamName,
+        activityName: a.Activity || 'Actividad sin título',
+        activityType: actType,
+        category,
+        contentId: a['Content ID'] || '',
+        deepLinkUrl,
+        parentName: a['Parent Name'] || '',
+        passed: isPassed,
+        statusLabel,
+        givenScore: a['Given Score'] || '',
+        maxScore: a['Maximum Score'] || '',
+        scorePct,
+        minutesSpent: minutes,
+        dateStarted: (a['Date started'] || '').slice(0, 16).replace('T', ' '),
+        dateCompleted: (a['Date completed'] || '').slice(0, 16).replace('T', ' '),
+      });
+    }
+
+    // Sort newest first
+    matched.sort((a, b) => {
+      const da = a.dateCompleted || a.dateStarted || '';
+      const db = b.dateCompleted || b.dateStarted || '';
+      return db.localeCompare(da);
+    });
+
+    const totalFiltered = matched.length;
+    const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
+    const safePage = Math.min(page, totalPages);
+    const startIdx = (safePage - 1) * pageSize;
+    const pagedItems = matched.slice(startIdx, startIdx + pageSize);
+
+    const timeline = Array.from(timelineMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(-18)
+      .map(([date, val]) => ({
+        date,
+        started: val.started,
+        passed: val.passed,
+        hours: Number((val.minutes / 60).toFixed(1)),
+      }));
+
+    const byType = Array.from(byTypeMap.entries())
+      .map(([type, val]) => ({
+        type,
+        total: val.total,
+        passed: val.passed,
+        inProgressOrFailed: val.inProgressOrFailed,
+        hours: Number((val.minutes / 60).toFixed(1)),
+      }))
+      .sort((a, b) => b.total - a.total);
+
+    const byCategory = Array.from(byCategoryMap.entries())
+      .map(([category, val]) => ({
+        category,
+        total: val.total,
+        passed: val.passed,
+        hours: Number((val.minutes / 60).toFixed(1)),
+      }))
+      .sort((a, b) => b.total - a.total);
+
+    const availableTeams = data.teams.map((t) => ({ slug: t.slug, name: t.name }));
+
+    return {
+      kpis: {
+        totalActivities: totalFiltered,
+        passedCount,
+        inProgressCount,
+        failedCount,
+        passRate: totalFiltered > 0 ? Math.round((passedCount / totalFiltered) * 100) : 0,
+        totalHours: Number((totalMinutes / 60).toFixed(1)),
+        uniqueLearners: learnerSet.size,
+        avgScore: scoreCount > 0 ? Math.round(scoreSum / scoreCount) : 0,
+      },
+      timeline,
+      byType,
+      byCategory,
+      availableTeams,
+      availableCategories: Array.from(availableCategoriesSet),
+      availableTypes: Array.from(availableTypesSet),
+      pagination: {
+        page: safePage,
+        pageSize,
+        totalFiltered,
+        totalPages,
+      },
+      items: pagedItems,
     };
   }
 }

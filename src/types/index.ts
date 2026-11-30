@@ -453,6 +453,13 @@ export interface CurriculumPlan {
   weeks: CurriculumWeek[];
   generatedByModel: string;
   createdAt: string;
+  // Optional Google Skills cohort deployment metadata
+  deployedTeamSlug?: string;
+  deployedTeamName?: string;
+  deployedAt?: string;
+  deploymentMode?: 'live' | 'demo';
+  enrolledCount?: number;
+  licensesAssignedCount?: number;
 }
 
 // 7. Nudge & Engagement Campaigns Hub
@@ -605,3 +612,186 @@ export interface FinanceBaselineStats {
   }[];
 }
 
+// ==========================================
+// 12. GOOGLE SKILLS ADMIN CONSOLE & COHORT PUSH
+// ==========================================
+
+export interface AdminAuditLogEntry {
+  id: string;
+  timestamp: string;
+  action:
+    | 'create_team'
+    | 'update_team'
+    | 'enroll_members'
+    | 'assign_licenses'
+    | 'remove_licenses'
+    | 'toggle_team_state'
+    | 'deploy_curriculum';
+  mode: 'live' | 'demo';
+  team_slug: string;
+  team_name: string;
+  summary: string;
+  affectedCount?: number;
+}
+
+export interface AdminTeamOverviewItem {
+  slug: string;
+  name: string;
+  description: string;
+  active: boolean;
+  totalMembers: number;
+  activeLicenses: number;
+  pendingMembers: number;
+  revokedMembers: number;
+  linkedCurriculaCount: number;
+  members: {
+    email: string;
+    name: string;
+    status: 'active' | 'pending' | 'revoked';
+    completedActivities: number;
+    hoursSpent: number;
+    lastActivityDate: string | null;
+  }[];
+}
+
+export interface AdminSkillsOverview {
+  mode: 'live' | 'demo';
+  organizationSlug: string;
+  contractedLicenses: number;
+  totalAssignedLicenses: number;
+  availableLicenses: number;
+  pendingInvitations: number;
+  totalTeams: number;
+  teams: AdminTeamOverviewItem[];
+  auditLogs: AdminAuditLogEntry[];
+}
+
+// ==========================================
+// 13. CURRICULUM COMPLIANCE & ACTIVITY TRACKING
+// ==========================================
+
+export interface CurriculumModuleCompliance {
+  content_id: string;
+  name: string;
+  content_type: string;
+  level: string;
+  category: string;
+  estimatedMinutes: number;
+  url: string;
+  objective: string;
+  completedLearnersCount: number;
+  startedLearnersCount: number;
+  completionRatePct: number;
+}
+
+export interface CurriculumWeekCompliance {
+  weekNumber: number;
+  theme: string;
+  totalMinutes: number;
+  completionRatePct: number;
+  modules: CurriculumModuleCompliance[];
+}
+
+export interface CurriculumLearnerProgress {
+  email: string;
+  name: string;
+  team_name: string;
+  licenseStatus: 'active' | 'pending' | 'revoked';
+  completedModules: number;
+  inProgressModules: number;
+  totalModules: number;
+  progressPct: number;
+  hoursInCurriculum: number;
+  avgScore: number;
+  lastActivityDate: string | null;
+  statusLabel: 'Completada' | 'Avanzado' | 'En Curso' | 'Sin Iniciar';
+}
+
+export interface CurriculumCompliancePlanReport {
+  planId: string;
+  targetRole: string;
+  team_slug: string;
+  team_name: string;
+  deployedTeamSlug?: string;
+  deployedAt?: string;
+  deploymentMode?: 'live' | 'demo';
+  weeksCount: number;
+  hoursPerWeek: number;
+  totalModules: number;
+  targetLearnersCount: number;
+  completedLearnersCount: number; // 100% modules passed
+  inProgressLearnersCount: number; // >= 1 module passed or started
+  notStartedLearnersCount: number; // 0 modules
+  overallCompletionPct: number;
+  totalHoursInvested: number;
+  weeks: CurriculumWeekCompliance[];
+  learners: CurriculumLearnerProgress[];
+}
+
+export interface CurriculumComplianceResponse {
+  plans: CurriculumCompliancePlanReport[];
+}
+
+export interface EnrichedTrackingActivity {
+  id: string;
+  memberEmail: string;
+  memberName: string;
+  team_slug: string;
+  team_name: string;
+  activityName: string;
+  activityType: string;
+  category: string;
+  contentId: string;
+  deepLinkUrl: string;
+  parentName: string;
+  passed: boolean;
+  statusLabel: 'Aprobado' | 'En Curso' | 'No Aprobado';
+  givenScore: string;
+  maxScore: string;
+  scorePct: number | null;
+  minutesSpent: number;
+  dateStarted: string;
+  dateCompleted: string;
+}
+
+export interface ActivityTrackingResponse {
+  kpis: {
+    totalActivities: number;
+    passedCount: number;
+    inProgressCount: number;
+    failedCount: number;
+    passRate: number;
+    totalHours: number;
+    uniqueLearners: number;
+    avgScore: number;
+  };
+  timeline: {
+    date: string;
+    started: number;
+    passed: number;
+    hours: number;
+  }[];
+  byType: {
+    type: string;
+    total: number;
+    passed: number;
+    inProgressOrFailed: number;
+    hours: number;
+  }[];
+  byCategory: {
+    category: string;
+    total: number;
+    passed: number;
+    hours: number;
+  }[];
+  availableTeams: { slug: string; name: string }[];
+  availableCategories: string[];
+  availableTypes: string[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    totalFiltered: number;
+    totalPages: number;
+  };
+  items: EnrichedTrackingActivity[];
+}

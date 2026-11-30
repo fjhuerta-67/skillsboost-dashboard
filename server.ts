@@ -10,7 +10,7 @@ try {
     const envLines = fs.readFileSync(envPath, 'utf8').split('\n');
     for (const line of envLines) {
       const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)?\s*$/);
-      if (match && !process.env[match[1]]) {
+      if (match && process.env[match[1]] === undefined) {
         process.env[match[1]] = (match[2] || '').trim().replace(/^['"]|['"]$/g, '');
       }
     }
@@ -651,6 +651,428 @@ async function startServer() {
       }
       const response = await geminiAgent.query(query, history);
       res.json({ ok: true, ...response });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // ==========================================
+  // MODULE 12: GOOGLE SKILLS ADMIN CONSOLE & COHORT PUSH
+  // ==========================================
+  const parseEmailBatch = (raw: unknown): string[] => {
+    if (Array.isArray(raw)) {
+      return Array.from(
+        new Set(
+          raw
+            .flatMap((x) => String(x || '').split(/[\s,;]+/))
+            .map((e) => e.trim().toLowerCase())
+            .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))
+        )
+      );
+    }
+    if (typeof raw === 'string') {
+      return Array.from(
+        new Set(
+          raw
+            .split(/[\s,;]+/)
+            .map((e) => e.trim().toLowerCase())
+            .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))
+        )
+      );
+    }
+    return [];
+  };
+
+  const slugifyTeam = (input: string): string =>
+    (input || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 60);
+
+  app.get('/api/admin/skills/overview', async (_req, res) => {
+    try {
+      const { SkillsApiClient } = await import('./src/lib/skills-client');
+      const client = new SkillsApiClient();
+      const overview = await storage.getAdminSkillsOverview(client.isConfigured());
+      res.json({ ok: true, overview });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post('/api/admin/skills/teams', async (req, res) => {
+    try {
+      const { name, slug, description } = req.body || {};
+      const cleanName = String(name || '').trim();
+      const cleanSlug = slugifyTeam(String(slug || cleanName));
+      const cleanDesc = String(description || `Cohorte / Equipo ${cleanName}`).trim();
+
+      if (!cleanName || !cleanSlug) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Se requiere un nombre y un identificador (slug) válido para el equipo.',
+        });
+      }
+
+      const { SkillsApiClient } = await import('./src/lib/skills-client');
+      const client = new SkillsApiClient();
+      const isLive = client.isConfigured();
+
+      if (isLive) {
+        await client.createTeam({
+          name: cleanName,
+          slug: cleanSlug,
+          description: cleanDesc,
+        });
+      }
+
+      const team = storage.upsertTeamRecord({
+        name: cleanName,
+        slug: cleanSlug,
+        description: cleanDesc,
+        active: true,
+      });
+
+      storage.recordAdminLog({
+        action: 'create_team',
+        mode: isLive ? 'live' : 'demo',
+        team_slug: team.slug,
+        team_name: team.name,
+        summary: `Equipo "${team.name}" (${team.slug}) creado exitosamente.`,
+        affectedCount: 1,
+      });
+
+      await storage.flushCloudPersist();
+      const overview = await storage.getAdminSkillsOverview(isLive);
+      res.json({ ok: true, mode: isLive ? 'live' : 'demo', team, overview });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.put('/api/admin/skills/teams/:slug', async (req, res) => {
+    try {
+      const teamSlug = decodeURIComponent(req.params.slug).trim();
+      const { name, description, active } = req.body || {};
+
+      const { SkillsApiClient } = await import('./src/lib/skills-client');
+      const client = new SkillsApiClient();
+      const isLive = client.isConfigured();
+
+      if (isLive) {
+        if (name !== undefined || description !== undefined) {
+          await client.updateTeam(teamSlug, {
+            ...(name !== undefined ? { name: String(name).trim() } : {}),
+            ...(description !== undefined ? { description: String(description).trim() } : {}),
+          });
+        }
+        if (typeof active === 'boolean') {
+          await client.setTeamActiveState(teamSlug, active);
+        }
+      }
+
+      const updated = storage.updateTeamRecord(teamSlug, {
+        ...(name !== undefined ? { name: String(name) } : {}),
+        ...(description !== undefined ? { description: String(description) } : {}),
+        ...(typeof active === 'boolean' ? { active } : {}),
+      });
+
+      if (!updated) {
+        return res.status(404).json({ ok: false, error: 'Equipo no encontrado.' });
+      }
+
+      storage.recordAdminLog({
+        action: typeof active === 'boolean' && name === undefined && description === undefined
+          ? 'toggle_team_state'
+          : 'update_team',
+        mode: isLive ? 'live' : 'demo',
+        team_slug: updated.slug,
+        team_name: updated.name,
+        summary:
+          typeof active === 'boolean' && name === undefined && description === undefined
+            ? `Estado del equipo "${updated.name}" actualizado a ${active ? 'Habilitado' : 'Archivado'}.`
+            : `Nombre y/o descripción actualizados en el equipo "${updated.name}".`,
+      });
+
+      await storage.flushCloudPersist();
+      const overview = await storage.getAdminSkillsOverview(isLive);
+      res.json({ ok: true, mode: isLive ? 'live' : 'demo', team: updated, overview });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post('/api/admin/skills/teams/:slug/enroll', async (req, res) => {
+    try {
+      const teamSlug = decodeURIComponent(req.params.slug).trim();
+      const emails = parseEmailBatch(req.body?.emails);
+      const assignLicenses = req.body?.assignLicenses !== false;
+
+      if (emails.length === 0) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Ingresa al menos un correo electrónico válido para inscribir.',
+        });
+      }
+
+      const { SkillsApiClient } = await import('./src/lib/skills-client');
+      const client = new SkillsApiClient();
+      const isLive = client.isConfigured();
+
+      if (isLive) {
+        await client.inviteTeamMembers(teamSlug, emails);
+        if (assignLicenses) {
+          await client.assignTeamLicenses(teamSlug, emails);
+        }
+      }
+
+      const stats = storage.enrollTeamMembersRecords(teamSlug, emails, assignLicenses);
+      const teams = await storage.getTeams();
+      const teamName = teams.find((t) => t.slug === teamSlug)?.name || teamSlug;
+
+      storage.recordAdminLog({
+        action: 'enroll_members',
+        mode: isLive ? 'live' : 'demo',
+        team_slug: teamSlug,
+        team_name: teamName,
+        summary: `Inscritos ${emails.length} colaborador(es) en "${teamName}"${
+          assignLicenses ? ' con activación inmediata de licencia en bloque.' : ' (invitación enviada).'
+        }`,
+        affectedCount: emails.length,
+      });
+
+      await storage.flushCloudPersist();
+      const overview = await storage.getAdminSkillsOverview(isLive);
+      res.json({ ok: true, mode: isLive ? 'live' : 'demo', enrolled: emails.length, stats, overview });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.put('/api/admin/skills/teams/:slug/licenses', async (req, res) => {
+    try {
+      const teamSlug = decodeURIComponent(req.params.slug).trim();
+      const emails = parseEmailBatch(req.body?.emails);
+      const action: 'assign' | 'remove' = req.body?.action === 'remove' ? 'remove' : 'assign';
+
+      if (emails.length === 0) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Selecciona al menos un correo electrónico para gestionar licencias.',
+        });
+      }
+
+      const { SkillsApiClient } = await import('./src/lib/skills-client');
+      const client = new SkillsApiClient();
+      const isLive = client.isConfigured();
+
+      if (isLive) {
+        if (action === 'assign') {
+          await client.assignTeamLicenses(teamSlug, emails);
+        } else {
+          await client.removeTeamLicenses(teamSlug, emails);
+        }
+      }
+
+      const result = storage.updateTeamMemberLicenses(teamSlug, emails, action);
+      const teams = await storage.getTeams();
+      const teamName = teams.find((t) => t.slug === teamSlug)?.name || teamSlug;
+
+      storage.recordAdminLog({
+        action: action === 'assign' ? 'assign_licenses' : 'remove_licenses',
+        mode: isLive ? 'live' : 'demo',
+        team_slug: teamSlug,
+        team_name: teamName,
+        summary:
+          action === 'assign'
+            ? `Activadas ${emails.length} licencia(s) en bloque para "${teamName}".`
+            : `Liberadas ${emails.length} licencia(s) en bloque en "${teamName}".`,
+        affectedCount: emails.length,
+      });
+
+      await storage.flushCloudPersist();
+      const overview = await storage.getAdminSkillsOverview(isLive);
+      res.json({ ok: true, mode: isLive ? 'live' : 'demo', ...result, overview });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // Automated Curriculum Cohort Push to Google Skills
+  app.post('/api/curricula/:id/deploy', async (req, res) => {
+    try {
+      const planId = decodeURIComponent(req.params.id).trim();
+      const curricula = await storage.getCurricula();
+      const plan = curricula.find((c) => c.id === planId);
+      if (!plan) {
+        return res.status(404).json({ ok: false, error: 'Ruta curricular no encontrada.' });
+      }
+
+      const {
+        createNewTeam = true,
+        teamName,
+        teamSlug,
+        description,
+        emails: rawEmails,
+        assignLicenses = true,
+      } = req.body || {};
+
+      const emails = parseEmailBatch(rawEmails);
+      const defaultCohortName = `Ruta IA: ${plan.targetRole}`.slice(0, 80);
+      const resolvedName = String(teamName || defaultCohortName).trim();
+      const resolvedSlug = createNewTeam
+        ? slugifyTeam(String(teamSlug || resolvedName))
+        : String(teamSlug || plan.team_slug).trim();
+
+      if (!resolvedSlug || resolvedSlug === 'org-all') {
+        return res.status(400).json({
+          ok: false,
+          error: 'Especifica un equipo destino o crea una nueva cohorte para empujar la ruta.',
+        });
+      }
+
+      const defaultDescription = [
+        `${plan.targetRole} (${plan.weeksCount} semanas • ${plan.hoursPerWeek}h/sem).`,
+        plan.executiveSummary,
+        ...plan.weeks.map(
+          (w) =>
+            `S${w.weekNumber} ${w.theme}: ` +
+            w.modules.map((m) => `${m.name} (${m.url})`).join(' | ')
+        ),
+      ]
+        .join(' ')
+        .slice(0, 950);
+
+      const resolvedDesc = String(description || defaultDescription).trim();
+
+      const { SkillsApiClient } = await import('./src/lib/skills-client');
+      const client = new SkillsApiClient();
+      const isLive = client.isConfigured();
+
+      if (isLive) {
+        if (createNewTeam) {
+          try {
+            await client.createTeam({
+              name: resolvedName,
+              slug: resolvedSlug,
+              description: resolvedDesc,
+            });
+          } catch {
+            // If slug already exists in Google Skills, update its description gracefully
+            await client.updateTeam(resolvedSlug, {
+              name: resolvedName,
+              description: resolvedDesc,
+            });
+          }
+        } else {
+          await client.updateTeam(resolvedSlug, {
+            description: resolvedDesc,
+          });
+        }
+
+        if (emails.length > 0) {
+          await client.inviteTeamMembers(resolvedSlug, emails);
+          if (assignLicenses) {
+            await client.assignTeamLicenses(resolvedSlug, emails);
+          }
+        }
+      }
+
+      const teamObj = createNewTeam
+        ? storage.upsertTeamRecord({
+            name: resolvedName,
+            slug: resolvedSlug,
+            description: resolvedDesc,
+            active: true,
+          })
+        : storage.updateTeamRecord(resolvedSlug, { description: resolvedDesc }) ||
+          storage.upsertTeamRecord({
+            name: resolvedName,
+            slug: resolvedSlug,
+            description: resolvedDesc,
+            active: true,
+          });
+
+      if (emails.length > 0) {
+        storage.enrollTeamMembersRecords(teamObj.slug, emails, Boolean(assignLicenses));
+      }
+
+      const updatedPlan = {
+        ...plan,
+        team_slug: teamObj.slug,
+        team_name: teamObj.name,
+        deployedTeamSlug: teamObj.slug,
+        deployedTeamName: teamObj.name,
+        deployedAt: new Date().toISOString(),
+        deploymentMode: (isLive ? 'live' : 'demo') as 'live' | 'demo',
+        enrolledCount:
+          emails.length > 0
+            ? emails.length
+            : (await storage.getMembers()).filter((m) => m.team_slug === teamObj.slug).length,
+        licensesAssignedCount: assignLicenses ? emails.length : 0,
+      };
+
+      const updatedCurricula = await storage.saveCurriculum(updatedPlan);
+
+      storage.recordAdminLog({
+        action: 'deploy_curriculum',
+        mode: isLive ? 'live' : 'demo',
+        team_slug: teamObj.slug,
+        team_name: teamObj.name,
+        summary: `Ruta "${plan.targetRole}" empujada a cohorte "${teamObj.name}" (${
+          emails.length
+        } alumno(s) inscrito(s)${assignLicenses && emails.length > 0 ? ' con licencia activa' : ''}).`,
+        affectedCount: emails.length || 1,
+      });
+
+      await storage.flushCloudPersist();
+      const compliance = await storage.computeCurriculumCompliance();
+      res.json({
+        ok: true,
+        mode: isLive ? 'live' : 'demo',
+        plan: updatedPlan,
+        curricula: updatedCurricula,
+        compliance,
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // ==========================================
+  // MODULE 13: CURRICULUM COMPLIANCE & ACTIVITY TRACKING DASHBOARDS
+  // ==========================================
+  app.get('/api/analytics/curriculum-compliance', async (req, res) => {
+    try {
+      const planId = (req.query.planId as string) || undefined;
+      const compliance = await storage.computeCurriculumCompliance(planId);
+      res.json({ ok: true, ...compliance });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.get('/api/analytics/activity-tracking', async (req, res) => {
+    try {
+      const statusRaw = (req.query.status as string) || 'all';
+      const validStatus = ['all', 'passed', 'in_progress', 'failed'].includes(statusRaw)
+        ? (statusRaw as 'all' | 'passed' | 'in_progress' | 'failed')
+        : 'all';
+      const tracking = await storage.computeActivityTrackingStats({
+        q: (req.query.q as string) || '',
+        teamSlug: (req.query.teamSlug as string) || 'all',
+        activityType: (req.query.activityType as string) || 'all',
+        category: (req.query.category as string) || 'all',
+        status: validStatus,
+        startDate: (req.query.startDate as string) || '',
+        endDate: (req.query.endDate as string) || '',
+        page: Number(req.query.page) || 1,
+        pageSize: Number(req.query.pageSize) || 50,
+      });
+      res.json({ ok: true, tracking });
     } catch (err: any) {
       res.status(500).json({ ok: false, error: err.message });
     }

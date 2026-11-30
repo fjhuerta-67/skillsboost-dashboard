@@ -112,7 +112,15 @@ export class SkillsApiClient {
       const err = await res.text();
       throw new Error(`Skills API error ${res.status} [${url}]: ${err}`);
     }
-    return res.json() as Promise<T>;
+    const rawText = await res.text();
+    if (!rawText || !rawText.trim()) {
+      return {} as T;
+    }
+    try {
+      return JSON.parse(rawText) as T;
+    } catch {
+      return { raw: rawText } as unknown as T;
+    }
   }
 
   /**
@@ -203,6 +211,123 @@ export class SkillsApiClient {
       page++;
     }
     return all;
+  }
+
+  /**
+   * Create a new Team / Cohort in Google Skills Organization
+   * POST /api/v2/organizations/{slug}/teams
+   */
+  public async createTeam(params: {
+    name: string;
+    slug: string;
+    description: string;
+  }): Promise<any> {
+    const endpoint = `/organizations/${encodeURIComponent(this.organizationSlug)}/teams`;
+    return this.request<any>(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: params.name,
+        slug: params.slug,
+        description: params.description,
+      }),
+    });
+  }
+
+  /**
+   * Update an existing Team's name and/or description in Google Skills
+   * PUT /api/v2/organizations/{slug}/teams/{team_slug}
+   */
+  public async updateTeam(
+    teamSlug: string,
+    params: { name?: string; description?: string }
+  ): Promise<any> {
+    const endpoint = `/organizations/${encodeURIComponent(
+      this.organizationSlug
+    )}/teams/${encodeURIComponent(teamSlug)}`;
+    const payload: Record<string, string> = {};
+    if (params.name !== undefined) payload.name = params.name;
+    if (params.description !== undefined) payload.description = params.description;
+    return this.request<any>(endpoint, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  /**
+   * Enable or archive a Team in Google Skills
+   * PUT /api/v2/organizations/{slug}/teams/{team_slug}/enable | archive
+   */
+  public async setTeamActiveState(teamSlug: string, active: boolean): Promise<any> {
+    const action = active ? 'enable' : 'archive';
+    const endpoint = `/organizations/${encodeURIComponent(
+      this.organizationSlug
+    )}/teams/${encodeURIComponent(teamSlug)}/${action}`;
+    return this.request<any>(endpoint, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  /**
+   * Invite / enroll members into a Team in Google Skills
+   * POST /api/v2/organizations/{slug}/teams/{team_slug}/members
+   */
+  public async inviteTeamMembers(teamSlug: string, emails: string[]): Promise<any> {
+    const endpoint = `/organizations/${encodeURIComponent(
+      this.organizationSlug
+    )}/teams/${encodeURIComponent(teamSlug)}/members`;
+    return this.request<any>(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ emails }),
+    });
+  }
+
+  /**
+   * Bulk assign licenses to Team members in Google Skills
+   * PUT /api/v2/organizations/{slug}/teams/{team_slug}/assign_licenses
+   */
+  public async assignTeamLicenses(teamSlug: string, emails: string[]): Promise<any> {
+    const endpoint = `/organizations/${encodeURIComponent(
+      this.organizationSlug
+    )}/teams/${encodeURIComponent(teamSlug)}/assign_licenses`;
+    return this.request<any>(endpoint, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ emails }),
+    });
+  }
+
+  /**
+   * Bulk remove licenses from Team members in Google Skills
+   * PUT /api/v2/organizations/{slug}/teams/{team_slug}/remove_licenses
+   */
+  public async removeTeamLicenses(teamSlug: string, emails: string[]): Promise<any> {
+    const endpoint = `/organizations/${encodeURIComponent(
+      this.organizationSlug
+    )}/teams/${encodeURIComponent(teamSlug)}/remove_licenses`;
+    return this.request<any>(endpoint, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ emails }),
+    });
+  }
+
+  /**
+   * Bulk reactivate revoked Team members in Google Skills
+   * PUT /api/v2/organizations/{slug}/teams/{team_slug}/reactivate_members
+   */
+  public async reactivateTeamMembers(teamSlug: string, emails: string[]): Promise<any> {
+    const endpoint = `/organizations/${encodeURIComponent(
+      this.organizationSlug
+    )}/teams/${encodeURIComponent(teamSlug)}/reactivate_members`;
+    return this.request<any>(endpoint, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ emails }),
+    });
   }
 
   /**

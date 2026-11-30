@@ -15,10 +15,13 @@ import {
   DollarSign,
   BookOpen,
   Sparkles,
+  Activity,
+  ShieldCheck,
 } from 'lucide-react';
 
 export type ActiveTab =
   | 'overall'
+  | 'tracking'
   | 'adoption'
   | 'teams'
   | 'benchmarking'
@@ -32,6 +35,7 @@ export type ActiveTab =
   | 'finance'
   | 'goals'
   | 'catalog'
+  | 'admin'
   | 'ai';
 
 interface NavigationProps {
@@ -97,6 +101,7 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, onTabChange }
   const tabs: TabItem[] = [
     // Analítica
     { id: 'overall', label: 'Panel General', icon: LayoutDashboard, group: 'Analítica', accent: 'blue' },
+    { id: 'tracking', label: 'Seguimiento Actividades', icon: Activity, group: 'Analítica', accent: 'green' },
     { id: 'adoption', label: 'Adopción y Licencias', icon: UserCheck, group: 'Analítica', accent: 'green' },
     { id: 'teams', label: 'Equipos y Perfiles', icon: Users, group: 'Analítica', accent: 'blue' },
     { id: 'benchmarking', label: 'Comparador', icon: Trophy, group: 'Analítica', accent: 'yellow' },
@@ -106,6 +111,7 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, onTabChange }
     // Talento y Acción (LXP)
     { id: 'certifications', label: 'Certificaciones', icon: Award, group: 'Talento y Acción', accent: 'yellow' },
     { id: 'curriculum', label: 'Rutas con IA', icon: Wand2, group: 'Talento y Acción', accent: 'purple', highlight: true },
+    { id: 'admin', label: 'Admin Google Skills', icon: ShieldCheck, group: 'Talento y Acción', accent: 'blue' },
     { id: 'talent', label: 'Buscador Talento', icon: SearchCode, group: 'Talento y Acción', accent: 'blue' },
     { id: 'campaigns', label: 'Campañas Activación', icon: Megaphone, group: 'Talento y Acción', accent: 'red' },
     { id: 'gamification', label: 'Liga XP y Logros', icon: Crown, group: 'Talento y Acción', accent: 'yellow' },

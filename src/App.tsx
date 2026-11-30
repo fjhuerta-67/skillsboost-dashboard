@@ -19,6 +19,8 @@ import { CatalogView } from './components/CatalogView';
 import { IntelligenceModule } from './components/IntelligenceModule';
 import { SettingsModal } from './components/SettingsModal';
 import { HelpCenterModal } from './components/HelpCenterModal';
+import { AdminOperationsDashboard } from './components/AdminOperationsDashboard';
+import { ActivityTrackingDashboard } from './components/ActivityTrackingDashboard';
 import {
   OverallStats,
   TeamStats,
@@ -40,12 +42,14 @@ import {
 
 const VALID_TABS: ActiveTab[] = [
   'overall',
+  'tracking',
   'adoption',
   'teams',
   'benchmarking',
   'matrix',
   'certifications',
   'curriculum',
+  'admin',
   'campaigns',
   'talent',
   'gamification',
@@ -126,6 +130,7 @@ export const App: React.FC = () => {
 
   // Drilldown selection
   const [selectedMemberEmail, setSelectedMemberEmail] = useState<string | null>(null);
+  const [focusedPlanId, setFocusedPlanId] = useState<string | null>(null);
 
   const fetchGoalsOnly = async () => {
     try {
@@ -321,6 +326,14 @@ export const App: React.FC = () => {
           />
         )}
 
+        {activeTab === 'tracking' && (
+          <ActivityTrackingDashboard
+            focusedPlanId={focusedPlanId}
+            onSelectMember={handleSelectMember}
+            onGoToCurriculum={() => setActiveTab('curriculum')}
+          />
+        )}
+
         {activeTab === 'adoption' && (
           <AdoptionDashboard
             stats={adoptionStats}
@@ -374,7 +387,20 @@ export const App: React.FC = () => {
             isLoading={loading}
             onRefreshCurricula={fetchCurriculaOnly}
             onCurriculaUpdated={setSavedCurricula}
+            onDataMutated={fetchAllData}
+            onOpenCompliance={(planId) => {
+              setFocusedPlanId(planId);
+              setActiveTab('tracking');
+            }}
             geminiModel={geminiModel}
+          />
+        )}
+
+        {activeTab === 'admin' && (
+          <AdminOperationsDashboard
+            onDataMutated={fetchAllData}
+            onSelectMember={handleSelectMember}
+            onOpenSettings={() => setIsSettingsOpen(true)}
           />
         )}
 
@@ -439,7 +465,7 @@ export const App: React.FC = () => {
             </span>
           </div>
           <p className="font-mono text-[11px] text-[#5F6368] bg-[#F1F3F4] px-3 py-1 rounded-full border border-[#E8EAED]">
-            15 Módulos Activos • Google Skills API v2 • Google Gemini AI
+            17 Módulos Activos • Google Skills API v2 • Google Gemini AI
           </p>
         </div>
       </footer>

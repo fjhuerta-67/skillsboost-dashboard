@@ -1,5 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { X, BookOpen, Download, Search, FileText, Terminal, Database, ShieldCheck } from 'lucide-react';
+import {
+  X,
+  BookOpen,
+  Download,
+  Search,
+  FileText,
+  Terminal,
+  Database,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react';
 import { MarkdownRenderer } from './MarkdownRenderer';
 
 interface ManualDocument {
@@ -14,13 +24,24 @@ interface ManualDocument {
 interface HelpCenterModalProps {
   isOpen: boolean;
   onClose: () => void;
+  initialDocId?: string;
 }
 
-export const HelpCenterModal: React.FC<HelpCenterModalProps> = ({ isOpen, onClose }) => {
+export const HelpCenterModal: React.FC<HelpCenterModalProps> = ({
+  isOpen,
+  onClose,
+  initialDocId,
+}) => {
   const [manuals, setManuals] = useState<ManualDocument[]>([]);
-  const [selectedId, setSelectedId] = useState<string>('user-guide');
+  const [selectedId, setSelectedId] = useState<string>(initialDocId || 'user-guide');
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (initialDocId) {
+      setSelectedId(initialDocId);
+    }
+  }, [initialDocId, isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -30,14 +51,17 @@ export const HelpCenterModal: React.FC<HelpCenterModalProps> = ({ isOpen, onClos
       .then((res) => {
         if (res.ok && Array.isArray(res.manuals)) {
           setManuals(res.manuals);
-          if (res.manuals.length > 0 && !res.manuals.some((m: ManualDocument) => m.id === selectedId)) {
+          const desired = initialDocId || selectedId;
+          if (res.manuals.some((m: ManualDocument) => m.id === desired)) {
+            setSelectedId(desired);
+          } else if (res.manuals.length > 0) {
             setSelectedId(res.manuals[0].id);
           }
         }
       })
       .catch((err) => console.error('Error cargando manuales:', err))
       .finally(() => setLoading(false));
-  }, [isOpen]);
+  }, [isOpen, initialDocId]);
 
   if (!isOpen) return null;
 
@@ -74,6 +98,8 @@ export const HelpCenterModal: React.FC<HelpCenterModalProps> = ({ isOpen, onClos
         return Database;
       case 'terraform-iac':
         return Terminal;
+      case 'gemini-enterprise':
+        return Sparkles;
       default:
         return FileText;
     }

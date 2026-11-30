@@ -1,6 +1,6 @@
 # Manual 01: Guía de Uso Ejecutivo, Analítica y Talento LXP
 
-Bienvenido al **Manual Oficial de Usuario** de la plataforma **Google Skills for Organizations Dashboard**. Esta guía explica cómo aprovechar los **15 módulos estratégicos** del tablero para maximizar el retorno de inversión (ROI) del contrato de capacitación, acelerar certificaciones oficiales de Google Cloud y cerrar brechas técnicas por equipo.
+Bienvenido al **Manual Oficial de Usuario** de la plataforma **Google Skills for Organizations Dashboard**. Esta guía explica cómo aprovechar los **18 módulos estratégicos** del tablero para maximizar el retorno de inversión (ROI) del contrato de capacitación, operar equipos en vivo sobre Google Skills API v2, acelerar certificaciones oficiales de Google Cloud e integrar agentes de **Gemini Enterprise**.
 
 ---
 
@@ -129,6 +129,20 @@ Debajo del encabezado puedes saltar entre las **3 familias de módulos** o naveg
 - Conversa en lenguaje natural con el **Asesor Principal de Gestión del Conocimiento & Talento Cloud**. Puedes hacer preguntas como:
   - *"¿Qué tres equipos tienen mayor riesgo de desaprovechar sus licencias este trimestre y qué plan concreto propones?"*
   - *"¿Quiénes son los 5 mejores candidatos para certificarse como Professional Data Engineer?"*
+
+### Módulo 16: Seguimiento de Actividades y Cumplimiento (`#tracking`)
+- **Bitácora de Actividades Recientes**: Permite auditar en vivo todas las actividades de cursos y laboratorios filtrando por equipo, estatus (*Aprobado*, *En Progreso*, *Fallido*), tipo de contenido y rango temporal, además de visualizar la curva de actividad de los últimos 14 días y exportar el corte a CSV.
+- **Cumplimiento de Rutas Asignadas**: Cruza automáticamente cada ruta curricular creada en *Rutas con IA* contra las actividades reales sincronizadas de cada integrante del equipo asignado (`Completado >= 80%`, `En Progreso`, `Sin Iniciar`).
+
+### Módulo 17: Administración Operativa Google Skills (`#admin`)
+- Opera en forma bidireccional sobre **Google Skills API v2** permitiendo desde un solo lugar:
+  - **Crear equipos oficiales** (`POST /api/v2/teams`) y **actualizar su título o descripción** (`PUT /api/v2/teams/{id}`).
+  - **Inscribir colaboradores por lote** (pegando correos separados por coma o salto de línea) y **activar o revocar licencias en bloque** (`assign_licenses` / `remove_licenses`) con auditoría en tiempo real del cupo disponible.
+
+### Módulo 18: API & Conectores Gemini Enterprise (`#api`)
+- Convierte la plataforma en un backend agéntico listo para **Google Cloud Gemini Enterprise**, **Vertex AI Agent Builder**, **Google ADK** y **Gemini CLI**:
+  - Emisión y revocación de llaves criptográficas `sbk_...` (`SHA-256`) con permisos separados (`analytics:read` y `skills:write`).
+  - Descarga directa de la especificación **OpenAPI 3.0.3 (`/openapi.json`)**, conexión al servidor **MCP Remoto (`/mcp`)**, tarjeta **A2A (`/.well-known/agent.json`)** y **Playground en vivo**. *(Consulta el **Manual 05** para la guía paso a paso).*
 
 ---
 

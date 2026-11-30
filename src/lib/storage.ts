@@ -1,4 +1,5 @@
 import fs from 'fs';
+import crypto from 'crypto';
 import {
   CatalogItem,
   Team,
@@ -32,6 +33,9 @@ import {
   CurriculumLearnerProgress,
   ActivityTrackingResponse,
   EnrichedTrackingActivity,
+  ApiKeyScope,
+  AgentApiKeyRecord,
+  AgentApiKeyPublic,
 } from '../types';
 import { MOCK_CATALOG, MOCK_TEAMS, MOCK_MEMBERS, generateMockActivities } from './mock-data';
 import { formatNameFromEmail } from './skills-client';
@@ -73,6 +77,7 @@ interface DatabaseSchema {
   goals?: TeamGoalConfig[];
   curricula?: CurriculumPlan[];
   adminLogs?: AdminAuditLogEntry[];
+  agentApiKeys?: AgentApiKeyRecord[];
   syncStatus: SyncStatus;
 }
 
@@ -3878,6 +3883,121 @@ class StorageService {
       },
       items: pagedItems,
     };
+  }
+
+  // ==========================================
+  // DASHBOARD 14: SHA-256 AGENT API KEYS (OPENAPI / MCP / A2A)
+  // ==========================================
+
+  private hashApiKey(rawKey: string): string {
+    return crypto.createHash('sha256').update(rawKey.trim(), 'utf8').digest('hex');
+  }
+
+  private toPublicKey(rec: AgentApiKeyRecord): AgentApiKeyPublic {
+    return {
+      id: rec.id,
+      name: rec.name,
+      keyPreview: rec.keyPreview,
+      scopes: rec.scopes,
+      createdAt: rec.createdAt,
+      lastUsedAt: rec.lastUsedAt,
+    };
+  }
+
+  public listAgentApiKeys(): AgentApiKeyPublic[] {
+    const data = this.getData();
+    return (data.agentApiKeys || []).map((k) => this.toPublicKey(k));
+  }
+
+  public createAgentApiKey(
+    name: string,
+    scopes: ApiKeyScope[]
+  ): { rawKey: string; record: AgentApiKeyPublic } {
+    const data = this.getData();
+    if (!Array.isArray(data.agentApiKeys)) data.agentApiKeys = [];
+
+    const validScopes: ApiKeyScope[] = Array.from(
+      new Set([
+        'analytics:read' as ApiKeyScope,
+        ...scopes.filter((s): s is ApiKeyScope => s === 'analytics:read' || s === 'skills:write'),
+      ])
+    );
+
+    const randomHex = crypto.randomBytes(24).toString('hex');
+    const rawKey = `sbk_${randomHex}`;
+    const keyHash = this.hashApiKey(rawKey);
+    const keyPreview = `${rawKey.slice(0, 10)}••••••••${rawKey.slice(-4)}`;
+
+    const stored: AgentApiKeyRecord = {
+      id: `key-${Date.now()}-${randomHex.slice(0, 6)}`,
+      name: (name || 'Agente Gemini Enterprise').trim().slice(0, 80),
+      keyPreview,
+      keyHash,
+      scopes: validScopes,
+      createdAt: new Date().toISOString(),
+      lastUsedAt: null,
+    };
+
+    data.agentApiKeys = [stored, ...data.agentApiKeys].slice(0, 30);
+    this.persist();
+
+    return {
+      rawKey,
+      record: this.toPublicKey(stored),
+    };
+  }
+
+  public revokeAgentApiKey(id: string): AgentApiKeyPublic[] {
+    const data = this.getData();
+    if (!Array.isArray(data.agentApiKeys)) return [];
+    data.agentApiKeys = data.agentApiKeys.filter((k) => k.id !== id);
+    this.persist();
+    return this.listAgentApiKeys();
+  }
+
+  public verifyAgentApiKey(rawToken: string): {
+    valid: boolean;
+    scopes: ApiKeyScope[];
+    keyName?: string;
+  } {
+    const token = (rawToken || '').trim();
+    if (!token) return { valid: false, scopes: [] };
+
+    const candidateHash = Buffer.from(this.hashApiKey(token), 'hex');
+
+    // 1. Check optional static AGENT_API_KEY from Secret Manager / environment
+    const envKey = (process.env.AGENT_API_KEY || '').trim();
+    if (envKey) {
+      const envHash = Buffer.from(this.hashApiKey(envKey), 'hex');
+      if (candidateHash.length === envHash.length && crypto.timingSafeEqual(candidateHash, envHash)) {
+        return {
+          valid: true,
+          scopes: ['analytics:read', 'skills:write'],
+          keyName: 'Secret Manager (AGENT_API_KEY)',
+        };
+      }
+    }
+
+    // 2. Check UI-managed SHA-256 keys
+    const data = this.getData();
+    const keys = data.agentApiKeys || [];
+    for (const rec of keys) {
+      if (!rec.keyHash || rec.keyHash.length !== 64) continue;
+      const storedBuf = Buffer.from(rec.keyHash, 'hex');
+      if (
+        candidateHash.length === storedBuf.length &&
+        crypto.timingSafeEqual(candidateHash, storedBuf)
+      ) {
+        rec.lastUsedAt = new Date().toISOString();
+        return {
+          valid: true,
+          scopes: rec.scopes,
+          keyName: rec.name,
+        };
+      }
+    }
+
+    return { valid: false, scopes: [] };
   }
 }
 

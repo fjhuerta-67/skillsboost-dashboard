@@ -76,6 +76,14 @@ async function startServer() {
   const accessPassword = (process.env.DASHBOARD_ACCESS_PASSWORD || '').trim();
   if (accessPassword) {
     app.use((req, res, next) => {
+      if (
+        req.path.startsWith('/api/v1/') ||
+        req.path === '/mcp' ||
+        req.path === '/openapi.json' ||
+        req.path === '/.well-known/agent.json'
+      ) {
+        return next();
+      }
       const authHeader = req.headers.authorization || '';
       if (authHeader.startsWith('Basic ')) {
         const decoded = Buffer.from(authHeader.slice(6), 'base64').toString('utf8');
@@ -87,7 +95,7 @@ async function startServer() {
           return next();
         }
       }
-      res.setHeader('WWW-Authenticate', 'Basic realm="Google Skills for Organizations v1.1"');
+      res.setHeader('WWW-Authenticate', 'Basic realm="Google Skills for Organizations v1.3"');
       return res.status(401).send('Autenticación requerida para acceder al tablero.');
     });
   }
@@ -1078,6 +1086,357 @@ async function startServer() {
     }
   });
 
+  // ==========================================
+  // MODULE 14: GEMINI ENTERPRISE API, OPENAPI 3.0, MCP SERVER & A2A
+  // ==========================================
+  const resolvePublicBaseUrl = (req: express.Request): string => {
+    const configured = (process.env.CLOUD_RUN_SERVICE_URL || '').trim().replace(/\/+$/, '');
+    if (configured) return configured;
+    const protoHeader = String(req.headers['x-forwarded-proto'] || req.protocol || 'http')
+      .split(',')[0]
+      .trim();
+    const hostHeader = String(req.headers['x-forwarded-host'] || req.get('host') || `localhost:${PORT}`)
+      .split(',')[0]
+      .trim();
+    return `${protoHeader}://${hostHeader}`;
+  };
+
+  const authenticateAgentRequest = (
+    req: express.Request,
+    res: express.Response,
+    requiredScope: 'analytics:read' | 'skills:write'
+  ): { ok: boolean; scopes: ('analytics:read' | 'skills:write')[] } => {
+    const authHeader = String(req.headers.authorization || '').trim();
+    const xApiKey = String(req.headers['x-api-key'] || '').trim();
+    const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+    const candidateToken = bearerToken || xApiKey;
+
+    if (candidateToken) {
+      const check = storage.verifyAgentApiKey(candidateToken);
+      if (!check.valid) {
+        res.status(401).json({
+          ok: false,
+          error: 'API Key inválida o revocada. Genera una llave activa en la pestaña "API & Gemini Enterprise".',
+        });
+        return { ok: false, scopes: [] };
+      }
+      if (!check.scopes.includes(requiredScope)) {
+        res.status(403).json({
+          ok: false,
+          error: `Permiso insuficiente: esta operación requiere el scope "${requiredScope}".`,
+        });
+        return { ok: false, scopes: [] };
+      }
+      return { ok: true, scopes: check.scopes };
+    }
+
+    // Allow authenticated Cloud Run IAP callers (OAuth2 / OIDC Service Account) or internal UI Playground
+    const hasIapAssertion = Boolean(req.headers['x-goog-iap-jwt-assertion']);
+    const isInternalPlayground =
+      req.headers['x-playground-internal'] === 'true' && requiredScope === 'analytics:read';
+
+    if (hasIapAssertion || isInternalPlayground) {
+      const granted: ('analytics:read' | 'skills:write')[] = hasIapAssertion
+        ? ['analytics:read', 'skills:write']
+        : ['analytics:read'];
+      if (!granted.includes(requiredScope)) {
+        res.status(403).json({
+          ok: false,
+          error: `El probador interactivo sólo permite operaciones "${requiredScope}". Usa una API Key con scope "skills:write".`,
+        });
+        return { ok: false, scopes: [] };
+      }
+      return { ok: true, scopes: granted };
+    }
+
+    res.status(401).json({
+      ok: false,
+      error:
+        'Autenticación requerida: envía "Authorization: Bearer sbk_..." (o "X-API-Key") o conecta mediante OAuth/OIDC con Cloud Run IAP.',
+    });
+    return { ok: false, scopes: [] };
+  };
+
+  // UI Management: List, Create & Revoke SHA-256 Agent API Keys
+  app.get('/api/admin/api-keys', async (req, res) => {
+    try {
+      const { AGENT_TOOLS_CATALOG } = await import('./src/lib/agent-api');
+      const baseUrl = resolvePublicBaseUrl(req);
+      const rt = storage.getRuntimeInfo();
+      res.json({
+        ok: true,
+        overview: {
+          baseUrl,
+          openApiUrl: `${baseUrl}/openapi.json`,
+          mcpEndpointUrl: `${baseUrl}/mcp`,
+          a2aAgentCardUrl: `${baseUrl}/.well-known/agent.json`,
+          hasEnvMasterKey: Boolean((process.env.AGENT_API_KEY || '').trim()),
+          isCloudRun: rt.isCloudRun,
+          keys: storage.listAgentApiKeys(),
+          toolsCatalog: AGENT_TOOLS_CATALOG.map((t) => ({
+            name: t.name,
+            method: t.method,
+            restPath: t.restPath,
+            requiredScope: t.requiredScope,
+            description: t.summary,
+          })),
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post('/api/admin/api-keys', async (req, res) => {
+    try {
+      const { name, allowWrite, scopes: requestedScopes } = req.body || {};
+      const wantsWrite =
+        Boolean(allowWrite) ||
+        (Array.isArray(requestedScopes) && requestedScopes.includes('skills:write'));
+      const scopes: ('analytics:read' | 'skills:write')[] = wantsWrite
+        ? ['analytics:read', 'skills:write']
+        : ['analytics:read'];
+      const created = storage.createAgentApiKey(String(name || 'Agente Gemini Enterprise'), scopes);
+      await storage.flushCloudPersist();
+      res.json({
+        ok: true,
+        rawKey: created.rawKey,
+        record: created.record,
+        keys: storage.listAgentApiKeys(),
+      });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.delete('/api/admin/api-keys/:id', async (req, res) => {
+    try {
+      const keys = storage.revokeAgentApiKey(decodeURIComponent(req.params.id));
+      await storage.flushCloudPersist();
+      res.json({ ok: true, keys });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // Public Discovery Contracts: OpenAPI 3.0.3 & A2A Agent Card
+  app.get(['/openapi.json', '/api/v1/openapi.json'], async (req, res) => {
+    try {
+      const { buildOpenApiSpec } = await import('./src/lib/agent-api');
+      res.json(buildOpenApiSpec(resolvePublicBaseUrl(req)));
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.get('/.well-known/agent.json', async (req, res) => {
+    try {
+      const { buildA2AAgentCard } = await import('./src/lib/agent-api');
+      res.json(buildA2AAgentCard(resolvePublicBaseUrl(req)));
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // REST v1 Agent Endpoints (for Gemini Enterprise OpenAPI Tools & ADK)
+  app.get('/api/v1/agent/kpis', async (req, res) => {
+    if (!authenticateAgentRequest(req, res, 'analytics:read').ok) return;
+    try {
+      const { executeAgentTool } = await import('./src/lib/agent-api');
+      const data = await executeAgentTool('get_organization_kpis', {});
+      res.json({ ok: true, tool: 'get_organization_kpis', data });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.get('/api/v1/agent/teams', async (req, res) => {
+    if (!authenticateAgentRequest(req, res, 'analytics:read').ok) return;
+    try {
+      const { executeAgentTool } = await import('./src/lib/agent-api');
+      const data = await executeAgentTool('list_teams_and_benchmarks', {
+        teamSlug: req.query.teamSlug,
+      });
+      res.json({ ok: true, tool: 'list_teams_and_benchmarks', data });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.get('/api/v1/agent/talent', async (req, res) => {
+    if (!authenticateAgentRequest(req, res, 'analytics:read').ok) return;
+    try {
+      const { executeAgentTool } = await import('./src/lib/agent-api');
+      const data = await executeAgentTool('search_cloud_talent_and_vouchers', {
+        skill: req.query.skill,
+        limit: req.query.limit,
+      });
+      res.json({ ok: true, tool: 'search_cloud_talent_and_vouchers', data });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.get('/api/v1/agent/members/:email', async (req, res) => {
+    if (!authenticateAgentRequest(req, res, 'analytics:read').ok) return;
+    try {
+      const { executeAgentTool } = await import('./src/lib/agent-api');
+      const data = await executeAgentTool('get_member_learning_profile', {
+        email: decodeURIComponent(req.params.email),
+      });
+      res.json({ ok: true, tool: 'get_member_learning_profile', data });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.get('/api/v1/agent/compliance', async (req, res) => {
+    if (!authenticateAgentRequest(req, res, 'analytics:read').ok) return;
+    try {
+      const { executeAgentTool } = await import('./src/lib/agent-api');
+      const data = await executeAgentTool('get_curriculum_cohort_compliance', {
+        planId: req.query.planId,
+      });
+      res.json({ ok: true, tool: 'get_curriculum_cohort_compliance', data });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.get('/api/v1/agent/activities', async (req, res) => {
+    if (!authenticateAgentRequest(req, res, 'analytics:read').ok) return;
+    try {
+      const { executeAgentTool } = await import('./src/lib/agent-api');
+      const data = await executeAgentTool('query_learning_activities', {
+        q: req.query.q,
+        teamSlug: req.query.teamSlug,
+        status: req.query.status,
+        limit: req.query.limit,
+      });
+      res.json({ ok: true, tool: 'query_learning_activities', data });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post('/api/v1/agent/ask', async (req, res) => {
+    if (!authenticateAgentRequest(req, res, 'analytics:read').ok) return;
+    try {
+      const { executeAgentTool } = await import('./src/lib/agent-api');
+      const data = await executeAgentTool('ask_skills_intelligence_advisor', req.body || {});
+      res.json({ ok: true, tool: 'ask_skills_intelligence_advisor', data });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post('/api/v1/agent/curricula/generate', async (req, res) => {
+    if (!authenticateAgentRequest(req, res, 'skills:write').ok) return;
+    try {
+      const { executeAgentTool } = await import('./src/lib/agent-api');
+      const data = await executeAgentTool('generate_ai_learning_path', req.body || {});
+      res.json({ ok: true, tool: 'generate_ai_learning_path', data });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post('/api/v1/agent/cohorts/deploy', async (req, res) => {
+    if (!authenticateAgentRequest(req, res, 'skills:write').ok) return;
+    try {
+      const { executeAgentTool } = await import('./src/lib/agent-api');
+      const data = await executeAgentTool('deploy_cohort_to_google_skills', req.body || {});
+      res.json({ ok: true, tool: 'deploy_cohort_to_google_skills', data });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post('/api/v1/agent/licenses/bulk', async (req, res) => {
+    if (!authenticateAgentRequest(req, res, 'skills:write').ok) return;
+    try {
+      const { executeAgentTool } = await import('./src/lib/agent-api');
+      const data = await executeAgentTool('manage_team_licenses_bulk', req.body || {});
+      res.json({ ok: true, tool: 'manage_team_licenses_bulk', data });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // Remote Model Context Protocol (MCP) Streamable HTTP Endpoint
+  app.get('/mcp', (req, res) => {
+    res.status(200).json({
+      protocol: 'mcp-streamable-http',
+      version: '2025-03-26',
+      server: 'skillsboost-lxp-mcp-server',
+      endpoint: `${resolvePublicBaseUrl(req)}/mcp`,
+      hint: 'Envía solicitudes JSON-RPC 2.0 vía POST /mcp con Authorization: Bearer sbk_...',
+    });
+  });
+
+  app.post('/mcp', async (req, res) => {
+    const auth = authenticateAgentRequest(req, res, 'analytics:read');
+    if (!auth.ok) return;
+    try {
+      const { handleMcpJsonRpc } = await import('./src/lib/agent-api');
+      const out = await handleMcpJsonRpc(req.body, auth.scopes, resolvePublicBaseUrl(req));
+      if (out.body === undefined) {
+        return res.status(out.status).end();
+      }
+      return res.status(out.status).json(out.body);
+    } catch (err: any) {
+      return res.status(500).json({
+        jsonrpc: '2.0',
+        id: req.body?.id ?? null,
+        error: { code: -32603, message: err.message },
+      });
+    }
+  });
+
+  // A2A (Agent-to-Agent) Task / Message Endpoint
+  app.post('/api/v1/a2a', async (req, res) => {
+    if (!authenticateAgentRequest(req, res, 'analytics:read').ok) return;
+    try {
+      const body = req.body || {};
+      const rpcId = body.id ?? `a2a-${Date.now()}`;
+      const params = body.params || body;
+      const textPart =
+        params?.message?.parts?.find((p: any) => p?.text)?.text ||
+        params?.input ||
+        params?.question ||
+        '';
+
+      if (!String(textPart).trim()) {
+        return res.status(400).json({
+          jsonrpc: '2.0',
+          id: rpcId,
+          error: { code: -32602, message: 'Se requiere un mensaje de texto en params.message.parts.' },
+        });
+      }
+
+      const aiResponse = await geminiAgent.query(String(textPart).trim());
+      return res.json({
+        jsonrpc: '2.0',
+        id: rpcId,
+        result: {
+          id: params?.id || `task-${Date.now()}`,
+          status: { state: 'completed', timestamp: new Date().toISOString() },
+          artifacts: [
+            {
+              name: 'skills-intelligence-verdict',
+              parts: [{ type: 'text', text: aiResponse.answer }],
+            },
+          ],
+          metadata: aiResponse.metricsContext || {},
+        },
+      });
+    } catch (err: any) {
+      return res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
   // Interactive Manuals & Documentation Center API
   app.get('/api/manuals', (_req, res) => {
     try {
@@ -1094,7 +1453,7 @@ async function startServer() {
         {
           id: 'user-guide',
           title: '01 • Manual de Usuario Ejecutivo y LXP',
-          subtitle: 'Guía funcional de los 15 módulos, interpretación de KPIs y reglas de negocio',
+          subtitle: 'Guía funcional de los 18 módulos, seguimiento de rutas y reglas de negocio',
           badge: 'Usuarios y Líderes',
           filePath: path.join(manualsDir, '01-manual-usuario-ejecutivo-y-lxp.md'),
           filename: '01-manual-usuario-ejecutivo-y-lxp.md',
@@ -1122,6 +1481,14 @@ async function startServer() {
           badge: 'DevOps / IaC',
           filePath: path.join(manualsDir, '04-manual-terraform-interactivo.md'),
           filename: '04-manual-terraform-interactivo.md',
+        },
+        {
+          id: 'gemini-enterprise',
+          title: '05 • Integración con Gemini Enterprise, API y MCP',
+          subtitle: 'Guía paso a paso para conectar Agentes vía OpenAPI 3.0, Servidor MCP Remoto y A2A',
+          badge: 'Agentes IA / API',
+          filePath: path.join(manualsDir, '05-manual-gemini-enterprise-api-mcp.md'),
+          filename: '05-manual-gemini-enterprise-api-mcp.md',
         },
       ];
 

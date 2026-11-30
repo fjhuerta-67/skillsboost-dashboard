@@ -795,3 +795,46 @@ export interface ActivityTrackingResponse {
   };
   items: EnrichedTrackingActivity[];
 }
+
+// ==========================================
+// 14. GEMINI ENTERPRISE API, OPENAPI, MCP & A2A
+// ==========================================
+
+export type ApiKeyScope = 'analytics:read' | 'skills:write';
+
+export interface AgentApiKeyRecord {
+  id: string;
+  name: string;
+  keyPreview: string;
+  keyHash: string;
+  scopes: ApiKeyScope[];
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface AgentApiKeyPublic {
+  id: string;
+  name: string;
+  keyPreview: string;
+  scopes: ApiKeyScope[];
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface ApiConnectorsOverview {
+  baseUrl: string;
+  openApiUrl: string;
+  mcpEndpointUrl: string;
+  a2aAgentCardUrl: string;
+  hasEnvMasterKey: boolean;
+  isCloudRun: boolean;
+  keys: AgentApiKeyPublic[];
+  toolsCatalog: {
+    name: string;
+    method: string;
+    restPath: string;
+    requiredScope: ApiKeyScope;
+    description: string;
+  }[];
+}
+

@@ -21,6 +21,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { HelpCenterModal } from './components/HelpCenterModal';
 import { AdminOperationsDashboard } from './components/AdminOperationsDashboard';
 import { ActivityTrackingDashboard } from './components/ActivityTrackingDashboard';
+import { ApiConnectorsDashboard } from './components/ApiConnectorsDashboard';
 import {
   OverallStats,
   TeamStats,
@@ -58,6 +59,7 @@ const VALID_TABS: ActiveTab[] = [
   'goals',
   'catalog',
   'ai',
+  'api',
 ];
 
 function getInitialTab(): ActiveTab {
@@ -110,6 +112,7 @@ export const App: React.FC = () => {
   const [isSyncing, setIsSyncing] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isManualsOpen, setIsManualsOpen] = useState(false);
+  const [manualDocId, setManualDocId] = useState<string | undefined>(undefined);
 
   // Analytics & LXP State across all 15 modules
   const [overallStats, setOverallStats] = useState<OverallStats | null>(null);
@@ -293,7 +296,10 @@ export const App: React.FC = () => {
         syncStatus={syncStatus}
         onSync={handleSync}
         onOpenSettings={() => setIsSettingsOpen(true)}
-        onOpenManuals={() => setIsManualsOpen(true)}
+        onOpenManuals={() => {
+          setManualDocId(undefined);
+          setIsManualsOpen(true);
+        }}
         isSyncing={isSyncing}
         geminiModel={geminiModel}
         runtimeInfo={runtimeInfo}
@@ -310,7 +316,11 @@ export const App: React.FC = () => {
       {/* Interactive Documentation & Manuals Center */}
       <HelpCenterModal
         isOpen={isManualsOpen}
-        onClose={() => setIsManualsOpen(false)}
+        initialDocId={manualDocId}
+        onClose={() => {
+          setIsManualsOpen(false);
+          setManualDocId(undefined);
+        }}
       />
 
       {/* Module Tabs Navigation */}
@@ -451,6 +461,15 @@ export const App: React.FC = () => {
         {activeTab === 'ai' && (
           <IntelligenceModule geminiModel={geminiModel} />
         )}
+
+        {activeTab === 'api' && (
+          <ApiConnectorsDashboard
+            onOpenManual={() => {
+              setManualDocId('gemini-enterprise');
+              setIsManualsOpen(true);
+            }}
+          />
+        )}
       </main>
 
       {/* Footer */}
@@ -465,7 +484,7 @@ export const App: React.FC = () => {
             </span>
           </div>
           <p className="font-mono text-[11px] text-[#5F6368] bg-[#F1F3F4] px-3 py-1 rounded-full border border-[#E8EAED]">
-            17 Módulos Activos • Google Skills API v2 • Google Gemini AI
+            18 Módulos Activos • Google Skills API v2 • MCP & OpenAPI 3.0 • Google Gemini AI
           </p>
         </div>
       </footer>

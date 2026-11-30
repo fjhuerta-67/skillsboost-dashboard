@@ -17,6 +17,7 @@ import {
   Sparkles,
   Activity,
   ShieldCheck,
+  Code2,
 } from 'lucide-react';
 
 export type ActiveTab =
@@ -36,6 +37,7 @@ export type ActiveTab =
   | 'goals'
   | 'catalog'
   | 'admin'
+  | 'api'
   | 'ai';
 
 interface NavigationProps {
@@ -120,6 +122,7 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, onTabChange }
     // Dirección e IA
     { id: 'finance', label: 'Simulador Financiero', icon: DollarSign, group: 'Dirección e IA', accent: 'green' },
     { id: 'goals', label: 'OKRs y Reportes', icon: Target, group: 'Dirección e IA', accent: 'blue' },
+    { id: 'api', label: 'API & Gemini Enterprise', icon: Code2, group: 'Dirección e IA', accent: 'blue', highlight: true },
     { id: 'ai', label: 'Chat Inteligencia', icon: Sparkles, group: 'Dirección e IA', accent: 'purple', highlight: true },
   ];
 

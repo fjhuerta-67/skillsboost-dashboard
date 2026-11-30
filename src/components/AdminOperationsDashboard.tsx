@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AdminSkillsOverview, AdminTeamOverviewItem } from '../types';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   ShieldCheck,
   PlusCircle,
@@ -50,6 +51,10 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
   onSelectMember,
   onOpenSettings,
 }) => {
+  const { lang, locale, tr, tLabel, tData } = useLanguage();
+  void lang;
+  void tLabel;
+
   const [overview, setOverview] = useState<AdminSkillsOverview | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedSlug, setSelectedSlug] = useState<string>('');
@@ -101,7 +106,12 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
     } catch (err: any) {
       setFeedback({
         type: 'error',
-        message: err?.message || 'Error al cargar la consola de administración.',
+        message:
+          err?.message ||
+          tr(
+            'Error al cargar la consola de administración.',
+            'Failed to load the administration console.'
+          ),
       });
     } finally {
       setLoading(false);
@@ -132,9 +142,12 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
     const q = teamSearch.trim().toLowerCase();
     if (!q) return overview.teams;
     return overview.teams.filter(
-      (t) => t.name.toLowerCase().includes(q) || t.slug.toLowerCase().includes(q)
+      (t) =>
+        t.name.toLowerCase().includes(q) ||
+        tData(t.name).toLowerCase().includes(q) ||
+        t.slug.toLowerCase().includes(q)
     );
-  }, [overview, teamSearch]);
+  }, [overview, teamSearch, tData]);
 
   const filteredMembers = useMemo(() => {
     if (!activeTeam) return [];
@@ -161,12 +174,19 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
         body: JSON.stringify({
           name: newTeamName.trim(),
           slug: finalSlug,
-          description: newTeamDesc.trim() || `Cohorte de entrenamiento: ${newTeamName.trim()}`,
+          description:
+            newTeamDesc.trim() ||
+            tr(
+              `Cohorte de entrenamiento: ${newTeamName.trim()}`,
+              `Training cohort: ${newTeamName.trim()}`
+            ),
         }),
       });
       const data = await res.json();
       if (!data.ok) {
-        throw new Error(data.error || 'No se pudo crear el equipo.');
+        throw new Error(
+          data.error || tr('No se pudo crear el equipo.', 'Unable to create team.')
+        );
       }
       setOverview(data.overview);
       setSelectedSlug(data.team.slug);
@@ -178,12 +198,21 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
         type: 'success',
         message:
           data.mode === 'live'
-            ? `Equipo "${data.team.name}" creado directamente en Google Skills API v2.`
-            : `Equipo "${data.team.name}" creado en Modo Simulación Demo.`,
+            ? tr(
+                `Equipo "${data.team.name}" creado directamente en Google Skills API v2.`,
+                `Team "${data.team.name}" created live in Google Skills API v2.`
+              )
+            : tr(
+                `Equipo "${data.team.name}" creado en Modo Simulación Demo.`,
+                `Team "${data.team.name}" created in Demo Simulation Mode.`
+              ),
       });
       await onDataMutated();
     } catch (err: any) {
-      setFeedback({ type: 'error', message: err?.message || 'Error al crear el equipo.' });
+      setFeedback({
+        type: 'error',
+        message: err?.message || tr('Error al crear el equipo.', 'Error creating team.'),
+      });
     } finally {
       setCreatingTeam(false);
     }
@@ -205,19 +234,30 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
       });
       const data = await res.json();
       if (!data.ok) {
-        throw new Error(data.error || 'No se pudo actualizar el equipo.');
+        throw new Error(
+          data.error || tr('No se pudo actualizar el equipo.', 'Unable to update team.')
+        );
       }
       setOverview(data.overview);
       setFeedback({
         type: 'success',
         message:
           data.mode === 'live'
-            ? `Nombre y descripción de "${data.team.name}" sincronizados en Google Skills.`
-            : `Descripción de "${data.team.name}" actualizada (Modo Demo).`,
+            ? tr(
+                `Nombre y descripción de "${data.team.name}" sincronizados en Google Skills.`,
+                `Name and description for "${data.team.name}" synced to Google Skills.`
+              )
+            : tr(
+                `Descripción de "${data.team.name}" actualizada (Modo Demo).`,
+                `Description for "${data.team.name}" updated (Demo Mode).`
+              ),
       });
       await onDataMutated();
     } catch (err: any) {
-      setFeedback({ type: 'error', message: err?.message || 'Error al guardar cambios.' });
+      setFeedback({
+        type: 'error',
+        message: err?.message || tr('Error al guardar cambios.', 'Error saving changes.'),
+      });
     } finally {
       setSavingTeam(false);
     }
@@ -235,15 +275,31 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
         body: JSON.stringify({ active: nextActive }),
       });
       const data = await res.json();
-      if (!data.ok) throw new Error(data.error || 'No se pudo cambiar el estado del equipo.');
+      if (!data.ok) {
+        throw new Error(
+          data.error ||
+            tr(
+              'No se pudo cambiar el estado del equipo.',
+              'Unable to update team status.'
+            )
+        );
+      }
       setOverview(data.overview);
       setFeedback({
         type: 'success',
-        message: `Equipo "${activeTeam.name}" marcado como ${nextActive ? 'Habilitado' : 'Archivado'}.`,
+        message: tr(
+          `Equipo "${activeTeam.name}" marcado como ${nextActive ? 'Habilitado' : 'Archivado'}.`,
+          `Team "${tData(activeTeam.name)}" marked as ${nextActive ? 'Enabled' : 'Archived'}.`
+        ),
       });
       await onDataMutated();
     } catch (err: any) {
-      setFeedback({ type: 'error', message: err?.message || 'Error cambiando estado del equipo.' });
+      setFeedback({
+        type: 'error',
+        message:
+          err?.message ||
+          tr('Error cambiando estado del equipo.', 'Error updating team status.'),
+      });
     } finally {
       setSavingTeam(false);
     }
@@ -258,7 +314,10 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
       if (extracted.length === 0) {
         setFeedback({
           type: 'error',
-          message: 'No se encontraron direcciones de correo válidas en el archivo seleccionado.',
+          message: tr(
+            'No se encontraron direcciones de correo válidas en el archivo seleccionado.',
+            'No valid email addresses were found in the selected file.'
+          ),
         });
       } else {
         setRawEmailsInput((prev) =>
@@ -266,11 +325,17 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
         );
         setFeedback({
           type: 'success',
-          message: `Se importaron ${extracted.length} correos válidos desde "${file.name}".`,
+          message: tr(
+            `Se importaron ${extracted.length} correos válidos desde "${file.name}".`,
+            `Imported ${extracted.length} valid email(s) from "${file.name}".`
+          ),
         });
       }
     } catch {
-      setFeedback({ type: 'error', message: 'No se pudo leer el archivo.' });
+      setFeedback({
+        type: 'error',
+        message: tr('No se pudo leer el archivo.', 'Unable to read the selected file.'),
+      });
     } finally {
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
@@ -294,18 +359,31 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
         }
       );
       const data = await res.json();
-      if (!data.ok) throw new Error(data.error || 'No se pudieron inscribir los alumnos.');
+      if (!data.ok) {
+        throw new Error(
+          data.error ||
+            tr('No se pudieron inscribir los alumnos.', 'Unable to enroll learners.')
+        );
+      }
       setOverview(data.overview);
       setRawEmailsInput('');
       setFeedback({
         type: 'success',
-        message: `¡Listo! ${data.enrolled} alumno(s) inscritos en "${activeTeam.name}"${
-          assignOnEnroll ? ' con licencia activada en bloque.' : ' (invitación enviada).'
-        }`,
+        message: tr(
+          `¡Listo! ${data.enrolled} alumno(s) inscritos en "${activeTeam.name}"${
+            assignOnEnroll ? ' con licencia activada en bloque.' : ' (invitación enviada).'
+          }`,
+          `Success! ${data.enrolled} learner(s) enrolled in "${tData(activeTeam.name)}"${
+            assignOnEnroll ? ' with bulk license activation.' : ' (invitation sent).'
+          }`
+        ),
       });
       await onDataMutated();
     } catch (err: any) {
-      setFeedback({ type: 'error', message: err?.message || 'Error al inscribir alumnos.' });
+      setFeedback({
+        type: 'error',
+        message: err?.message || tr('Error al inscribir alumnos.', 'Error enrolling learners.'),
+      });
     } finally {
       setEnrolling(false);
     }
@@ -328,19 +406,37 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
         }
       );
       const data = await res.json();
-      if (!data.ok) throw new Error(data.error || 'Error procesando licencias en bloque.');
+      if (!data.ok) {
+        throw new Error(
+          data.error ||
+            tr(
+              'Error procesando licencias en bloque.',
+              'Error processing bulk license action.'
+            )
+        );
+      }
       setOverview(data.overview);
       setSelectedEmails(new Set());
       setFeedback({
         type: 'success',
         message:
           action === 'assign'
-            ? `Se activaron ${emails.length} licencia(s) en bloque para "${activeTeam.name}".`
-            : `Se liberaron ${emails.length} licencia(s) en bloque en "${activeTeam.name}".`,
+            ? tr(
+                `Se activaron ${emails.length} licencia(s) en bloque para "${activeTeam.name}".`,
+                `Activated ${emails.length} license(s) in bulk for "${tData(activeTeam.name)}".`
+              )
+            : tr(
+                `Se liberaron ${emails.length} licencia(s) en bloque en "${activeTeam.name}".`,
+                `Released ${emails.length} license(s) in bulk from "${tData(activeTeam.name)}".`
+              ),
       });
       await onDataMutated();
     } catch (err: any) {
-      setFeedback({ type: 'error', message: err?.message || 'Error actualizando licencias.' });
+      setFeedback({
+        type: 'error',
+        message:
+          err?.message || tr('Error actualizando licencias.', 'Error updating licenses.'),
+      });
     } finally {
       setUpdatingLicenses(false);
     }
@@ -376,7 +472,10 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
       <div className="flex flex-col items-center justify-center min-h-[450px] space-y-4">
         <div className="w-12 h-12 border-4 border-[#E8F0FE] border-t-[#1A73E8] rounded-full animate-spin" />
         <p className="text-[#5F6368] text-sm font-medium">
-          Cargando consola de administración de equipos y licencias...
+          {tr(
+            'Cargando consola de administración de equipos y licencias...',
+            'Loading team & license administration console...'
+          )}
         </p>
       </div>
     );
@@ -404,15 +503,27 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
               }`}
             >
               {overview.mode === 'live'
-                ? `Conectado en Vivo • Google Skills API v2 (${overview.organizationSlug})`
-                : 'Modo Simulación Interactiva (Datos Demo)'}
+                ? tr(
+                    `Conectado en Vivo • Google Skills API v2 (${overview.organizationSlug})`,
+                    `Live Connection • Google Skills API v2 (${overview.organizationSlug})`
+                  )
+                : tr(
+                    'Modo Simulación Interactiva (Datos Demo)',
+                    'Interactive Simulation Mode (Demo Data)'
+                  )}
             </span>
           </div>
           <h2 className="text-xl font-bold text-[#202124] mt-2">
-            Panel de Administración — Equipos, Inscripciones y Licencias en Bloque
+            {tr(
+              'Panel de Administración — Equipos, Inscripciones y Licencias en Bloque',
+              'Admin Operations Console — Teams, Bulk Enrollment & Seat Licensing'
+            )}
           </h2>
           <p className="text-xs text-[#5F6368] mt-1">
-            Crea cohortes/equipos, actualiza sus descripciones con planes de estudio, inscribe colaboradores masivamente y activa o libera licencias directamente sobre Google Skills.
+            {tr(
+              'Crea cohortes/equipos, actualiza sus descripciones con planes de estudio, inscribe colaboradores masivamente y activa o libera licencias directamente sobre Google Skills.',
+              'Create cohorts and teams, sync curriculum descriptions, bulk-enroll learners, and assign or reclaim seat licenses directly on Google Skills.'
+            )}
           </p>
         </div>
 
@@ -424,7 +535,7 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#E8F0FE] hover:bg-[#D2E3FC] text-[#174EA6] text-xs font-semibold border border-[#AECBFA] cursor-pointer"
             >
               <KeyRound className="w-3.5 h-3.5" />
-              <span>Conectar API de Empresa</span>
+              <span>{tr('Conectar API de Empresa', 'Connect Enterprise API')}</span>
             </button>
           )}
           <button
@@ -433,7 +544,7 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#F1F3F4] hover:bg-[#E8EAED] text-[#202124] text-xs font-medium border border-[#DADCE0] cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5 text-[#5F6368]" />
-            <span>Actualizar</span>
+            <span>{tr('Actualizar', 'Refresh')}</span>
           </button>
         </div>
       </div>
@@ -460,7 +571,7 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
             onClick={() => setFeedback(null)}
             className="text-[11px] underline opacity-80 hover:opacity-100 cursor-pointer"
           >
-            Cerrar
+            {tr('Cerrar', 'Dismiss')}
           </button>
         </div>
       )}
@@ -471,15 +582,18 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#4285F4]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Equipos / Cohortes
+              {tr('Equipos / Cohortes', 'Teams / Cohorts')}
             </span>
             <div className="p-2 rounded-xl bg-[#E8F0FE] text-[#1A73E8]">
               <Users className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-3xl font-bold text-[#202124]">{overview.totalTeams}</div>
+          <div className="text-3xl font-bold text-[#202124]">
+            {overview.totalTeams.toLocaleString(locale)}
+          </div>
           <p className="text-xs text-[#5F6368] mt-1">
-            {overview.teams.filter((t) => t.active).length} habilitados en la organización
+            {overview.teams.filter((t) => t.active).length}{' '}
+            {tr('habilitados en la organización', 'enabled across the organization')}
           </p>
         </div>
 
@@ -487,14 +601,14 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#34A853]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Licencias Asignadas
+              {tr('Licencias Asignadas', 'Assigned Licenses')}
             </span>
             <div className="p-2 rounded-xl bg-[#E6F4EA] text-[#1E8E3E]">
               <ShieldCheck className="w-4 h-4" />
             </div>
           </div>
           <div className="text-3xl font-bold text-[#202124]">
-            {overview.totalAssignedLicenses.toLocaleString()}
+            {overview.totalAssignedLicenses.toLocaleString(locale)}
           </div>
           <div className="mt-2">
             <div className="w-full h-1.5 bg-[#E8EAED] rounded-full overflow-hidden">
@@ -504,7 +618,9 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
               />
             </div>
             <p className="text-[11px] text-[#5F6368] mt-1">
-              {licenseOccupancyPct}% de {overview.contractedLicenses.toLocaleString()} contratadas
+              {licenseOccupancyPct}% {tr('de', 'of')}{' '}
+              {overview.contractedLicenses.toLocaleString(locale)}{' '}
+              {tr('contratadas', 'contracted')}
             </p>
           </div>
         </div>
@@ -513,17 +629,17 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#9334E6]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Pool Disponible
+              {tr('Pool Disponible', 'Available Pool')}
             </span>
             <div className="p-2 rounded-xl bg-[#F3E8FD] text-[#9334E6]">
               <Sparkles className="w-4 h-4" />
             </div>
           </div>
           <div className="text-3xl font-bold text-[#202124]">
-            {overview.availableLicenses.toLocaleString()}
+            {overview.availableLicenses.toLocaleString(locale)}
           </div>
           <p className="text-xs text-[#5F6368] mt-1">
-            Asientos listos para activación en bloque
+            {tr('Asientos listos para activación en bloque', 'Seats ready for bulk activation')}
           </p>
         </div>
 
@@ -531,17 +647,20 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#FBBC04]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Pendientes de Licencia
+              {tr('Pendientes de Licencia', 'Pending License')}
             </span>
             <div className="p-2 rounded-xl bg-[#FEF7E0] text-[#E37400]">
               <Clock className="w-4 h-4" />
             </div>
           </div>
           <div className="text-3xl font-bold text-[#202124]">
-            {overview.pendingInvitations.toLocaleString()}
+            {overview.pendingInvitations.toLocaleString(locale)}
           </div>
           <p className="text-xs text-[#5F6368] mt-1">
-            Inscritos aún sin licencia activa
+            {tr(
+              'Inscritos aún sin licencia activa',
+              'Enrolled learners without an active seat'
+            )}
           </p>
         </div>
       </div>
@@ -557,14 +676,16 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                 <PlusCircle className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-[#202124]">Crear Nuevo Equipo / Cohorte</h3>
+                <h3 className="text-sm font-bold text-[#202124]">
+                  {tr('Crear Nuevo Equipo / Cohorte', 'Create New Team / Cohort')}
+                </h3>
                 <p className="text-[11px] text-[#5F6368]">POST /organizations/&#123;slug&#125;/teams</p>
               </div>
             </div>
 
             <div>
               <label className="block text-[11px] font-semibold text-[#3C4043] mb-1">
-                Nombre del Equipo
+                {tr('Nombre del Equipo', 'Team Name')}
               </label>
               <input
                 type="text"
@@ -577,14 +698,20 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                     setNewTeamSlug(slugifyInput(val));
                   }
                 }}
-                placeholder="Ej. Cohorte Ingenieros GenAI Q4"
+                placeholder={tr(
+                  'Ej. Cohorte Ingenieros GenAI Q4',
+                  'e.g., GenAI Engineering Cohort Q4'
+                )}
                 className="w-full bg-white border border-[#DADCE0] rounded-xl px-3 py-2 text-xs text-[#202124] focus:outline-none focus:border-[#1A73E8] focus:ring-2 focus:ring-[#E8F0FE]"
               />
             </div>
 
             <div>
               <label className="block text-[11px] font-semibold text-[#3C4043] mb-1">
-                Slug Identificador (URL en Google Skills)
+                {tr(
+                  'Slug Identificador (URL en Google Skills)',
+                  'Identifier Slug (Google Skills URL)'
+                )}
               </label>
               <input
                 type="text"
@@ -594,20 +721,26 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                   setSlugManuallyEdited(true);
                   setNewTeamSlug(slugifyInput(e.target.value));
                 }}
-                placeholder="cohorte-ingenieros-genai-q4"
+                placeholder={tr('cohorte-ingenieros-genai-q4', 'genai-engineering-cohort-q4')}
                 className="w-full bg-[#F8FAFD] border border-[#DADCE0] rounded-xl px-3 py-2 text-xs font-mono text-[#3C4043] focus:outline-none focus:border-[#1A73E8]"
               />
             </div>
 
             <div>
               <label className="block text-[11px] font-semibold text-[#3C4043] mb-1">
-                Descripción y Objetivo de Entrenamiento
+                {tr(
+                  'Descripción y Objetivo de Entrenamiento',
+                  'Description & Training Objective'
+                )}
               </label>
               <textarea
                 rows={3}
                 value={newTeamDesc}
                 onChange={(e) => setNewTeamDesc(e.target.value)}
-                placeholder="Objetivo de la cohorte, semanas de estudio o enlaces clave..."
+                placeholder={tr(
+                  'Objetivo de la cohorte, semanas de estudio o enlaces clave...',
+                  'Cohort objective, weekly roadmap, or key deep-links...'
+                )}
                 className="w-full bg-white border border-[#DADCE0] rounded-xl px-3 py-2 text-xs text-[#202124] focus:outline-none focus:border-[#1A73E8] focus:ring-2 focus:ring-[#E8F0FE]"
               />
             </div>
@@ -618,7 +751,11 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] text-white text-xs font-semibold shadow-2xs transition-all disabled:opacity-60 cursor-pointer"
             >
               <PlusCircle className="w-4 h-4" />
-              <span>{creatingTeam ? 'Creando equipo...' : 'Crear Equipo en Google Skills'}</span>
+              <span>
+                {creatingTeam
+                  ? tr('Creando equipo...', 'Creating team...')
+                  : tr('Crear Equipo en Google Skills', 'Create Team in Google Skills')}
+              </span>
             </button>
           </form>
 
@@ -626,7 +763,7 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
           <div className="google-card p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider text-[#5F6368]">
-                Equipos Registrados ({overview.teams.length})
+                {tr('Equipos Registrados', 'Registered Teams')} ({overview.teams.length})
               </h3>
             </div>
 
@@ -636,7 +773,7 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                 type="text"
                 value={teamSearch}
                 onChange={(e) => setTeamSearch(e.target.value)}
-                placeholder="Buscar equipo o slug..."
+                placeholder={tr('Buscar equipo o slug...', 'Search team or slug...')}
                 className="w-full bg-[#F8FAFD] border border-[#DADCE0] rounded-full pl-8 pr-3 py-1.5 text-xs text-[#202124] focus:outline-none focus:border-[#1A73E8]"
               />
             </div>
@@ -656,7 +793,9 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-[#202124] truncate">{t.name}</div>
+                        <div className="text-xs font-bold text-[#202124] truncate">
+                          {tData(t.name)}
+                        </div>
                         <div className="text-[10px] font-mono text-[#5F6368] truncate">
                           {t.slug}
                         </div>
@@ -668,27 +807,29 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                             : 'bg-[#F1F3F4] text-[#5F6368]'
                         }`}
                       >
-                        {t.active ? 'Activo' : 'Archivado'}
+                        {t.active ? tr('Activo', 'Active') : tr('Archivado', 'Archived')}
                       </span>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 mt-2 text-[10px] text-[#3C4043]">
                       <span className="font-semibold text-[#137333]">
-                        {t.activeLicenses} lic. activas
+                        {t.activeLicenses} {tr('lic. activas', 'active lic.')}
                       </span>
                       <span>•</span>
-                      <span>{t.totalMembers} miembros</span>
+                      <span>
+                        {t.totalMembers} {tr('miembros', 'members')}
+                      </span>
                       {t.pendingMembers > 0 && (
                         <>
                           <span>•</span>
                           <span className="text-[#B06000] font-semibold">
-                            {t.pendingMembers} pend.
+                            {t.pendingMembers} {tr('pend.', 'pending')}
                           </span>
                         </>
                       )}
                       {t.linkedCurriculaCount > 0 && (
                         <span className="px-1.5 py-0.2 rounded-full bg-[#F3E8FD] text-[#7627BB] font-semibold">
-                          {t.linkedCurriculaCount} Ruta IA
+                          {t.linkedCurriculaCount} {tr('Ruta IA', 'AI Path')}
                         </span>
                       )}
                     </div>
@@ -708,13 +849,18 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[#E8EAED] pb-4">
                   <div>
                     <div className="flex items-center gap-2">
-                      <h3 className="text-base font-bold text-[#202124]">{activeTeam.name}</h3>
+                      <h3 className="text-base font-bold text-[#202124]">
+                        {tData(activeTeam.name)}
+                      </h3>
                       <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#F1F3F4] text-[#5F6368] border border-[#E8EAED]">
                         {activeTeam.slug}
                       </span>
                     </div>
                     <p className="text-xs text-[#5F6368] mt-0.5">
-                      Actualiza el nombre, la descripción visible en Google Skills (incluyendo enlaces de rutas) o el estado del equipo.
+                      {tr(
+                        'Actualiza el nombre, la descripción visible en Google Skills (incluyendo enlaces de rutas) o el estado del equipo.',
+                        'Update the team name, the description visible in Google Skills (including learning path links), or team status.'
+                      )}
                     </p>
                   </div>
 
@@ -725,14 +871,18 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F1F3F4] hover:bg-[#E8EAED] text-[#3C4043] text-xs font-medium border border-[#DADCE0] shrink-0 cursor-pointer"
                   >
                     <Archive className="w-3.5 h-3.5" />
-                    <span>{activeTeam.active ? 'Archivar Equipo' : 'Habilitar Equipo'}</span>
+                    <span>
+                      {activeTeam.active
+                        ? tr('Archivar Equipo', 'Archive Team')
+                        : tr('Habilitar Equipo', 'Enable Team')}
+                    </span>
                   </button>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-[11px] font-semibold text-[#3C4043] mb-1">
-                      Nombre del Equipo
+                      {tr('Nombre del Equipo', 'Team Name')}
                     </label>
                     <input
                       type="text"
@@ -744,13 +894,19 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                   </div>
                   <div className="md:col-span-2">
                     <label className="block text-[11px] font-semibold text-[#3C4043] mb-1">
-                      Descripción en Google Skills (soporta resumen curricular y URLs)
+                      {tr(
+                        'Descripción en Google Skills (soporta resumen curricular y URLs)',
+                        'Google Skills Description (supports curriculum summary & URLs)'
+                      )}
                     </label>
                     <textarea
                       rows={2}
                       value={editDesc}
                       onChange={(e) => setEditDesc(e.target.value)}
-                      placeholder="Describe el plan de estudio o pega los deep-links semanales para este equipo..."
+                      placeholder={tr(
+                        'Describe el plan de estudio o pega los deep-links semanales para este equipo...',
+                        'Describe the study plan or paste weekly deep-links for this team...'
+                      )}
                       className="w-full bg-white border border-[#DADCE0] rounded-xl px-3 py-2 text-xs text-[#202124] focus:outline-none focus:border-[#1A73E8] focus:ring-2 focus:ring-[#E8F0FE]"
                     />
                   </div>
@@ -763,7 +919,11 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] text-white text-xs font-semibold shadow-2xs disabled:opacity-60 cursor-pointer"
                   >
                     <Save className="w-3.5 h-3.5" />
-                    <span>{savingTeam ? 'Guardando...' : 'Actualizar Nombre y Descripción'}</span>
+                    <span>
+                      {savingTeam
+                        ? tr('Guardando...', 'Saving...')
+                        : tr('Actualizar Nombre y Descripción', 'Update Name & Description')}
+                    </span>
                   </button>
                 </div>
               </form>
@@ -777,10 +937,16 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                     </div>
                     <div>
                       <h4 className="text-sm font-bold text-[#202124]">
-                        Inscribir Alumnos al Equipo y Activar Licencias en Bloque
+                        {tr(
+                          'Inscribir Alumnos al Equipo y Activar Licencias en Bloque',
+                          'Enroll Learners in Team & Activate Licenses in Bulk'
+                        )}
                       </h4>
                       <p className="text-[11px] text-[#5F6368]">
-                        Pega correos separados por coma o salto de línea, o sube un archivo CSV/TXT.
+                        {tr(
+                          'Pega correos separados por coma o salto de línea, o sube un archivo CSV/TXT.',
+                          'Paste email addresses separated by commas or line breaks, or upload a CSV/TXT file.'
+                        )}
                       </p>
                     </div>
                   </div>
@@ -799,7 +965,7 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F8FAFD] hover:bg-[#F1F3F4] text-[#1A73E8] text-xs font-semibold border border-[#D2E3FC] cursor-pointer"
                     >
                       <Upload className="w-3.5 h-3.5" />
-                      <span>Cargar CSV / TXT</span>
+                      <span>{tr('Cargar CSV / TXT', 'Upload CSV / TXT')}</span>
                     </button>
                   </div>
                 </div>
@@ -809,7 +975,10 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                     rows={3}
                     value={rawEmailsInput}
                     onChange={(e) => setRawEmailsInput(e.target.value)}
-                    placeholder="ejemplo1@empresa.com, ejemplo2@empresa.com&#10;ejemplo3@empresa.com"
+                    placeholder={tr(
+                      'ejemplo1@empresa.com, ejemplo2@empresa.com\nejemplo3@empresa.com',
+                      'learner1@company.com, learner2@company.com\nlearner3@company.com'
+                    )}
                     className="w-full bg-white border border-[#DADCE0] rounded-xl px-3.5 py-2.5 text-xs font-mono text-[#202124] focus:outline-none focus:border-[#1A73E8] focus:ring-2 focus:ring-[#E8F0FE]"
                   />
                   <div className="flex flex-wrap items-center justify-between gap-3 mt-2.5">
@@ -821,12 +990,17 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                         className="rounded border-[#DADCE0] text-[#1A73E8] focus:ring-[#1A73E8]"
                       />
                       <span className="font-medium">
-                        Activar licencia en bloque inmediatamente al inscribir (<code className="text-[11px] bg-[#F1F3F4] px-1 rounded">assign_licenses</code>)
+                        {tr(
+                          'Activar licencia en bloque inmediatamente al inscribir',
+                          'Immediately activate licenses in bulk upon enrollment'
+                        )}{' '}
+                        (<code className="text-[11px] bg-[#F1F3F4] px-1 rounded">assign_licenses</code>)
                       </span>
                     </label>
 
                     <span className="text-[11px] font-mono text-[#5F6368]">
-                      {detectedEnrollEmails.length} correo(s) válido(s) detectado(s)
+                      {detectedEnrollEmails.length}{' '}
+                      {tr('correo(s) válido(s) detectado(s)', 'valid email(s) detected')}
                     </span>
                   </div>
                 </div>
@@ -840,10 +1014,16 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                     <UserPlus className="w-4 h-4" />
                     <span>
                       {enrolling
-                        ? 'Procesando inscripciones...'
+                        ? tr('Procesando inscripciones...', 'Processing enrollments...')
                         : assignOnEnroll
-                        ? `Inscribir y Activar ${detectedEnrollEmails.length || ''} Licencia(s)`
-                        : `Inscribir ${detectedEnrollEmails.length || ''} Alumno(s)`}
+                        ? tr(
+                            `Inscribir y Activar ${detectedEnrollEmails.length || ''} Licencia(s)`,
+                            `Enroll & Activate ${detectedEnrollEmails.length || ''} License(s)`
+                          )
+                        : tr(
+                            `Inscribir ${detectedEnrollEmails.length || ''} Alumno(s)`,
+                            `Enroll ${detectedEnrollEmails.length || ''} Learner(s)`
+                          )}
                     </span>
                   </button>
                 </div>
@@ -854,10 +1034,19 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                 <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 border-b border-[#E8EAED] pb-4">
                   <div>
                     <h4 className="text-sm font-bold text-[#202124]">
-                      Padrón del Equipo y Control de Licencias ({activeTeam.members.length} alumnos)
+                      {tr(
+                        'Padrón del Equipo y Control de Licencias',
+                        'Team Roster & License Control'
+                      )}{' '}
+                      ({activeTeam.members.length} {tr('alumnos', 'learners')})
                     </h4>
                     <p className="text-[11px] text-[#5F6368]">
-                      Selecciona alumnos para activar o liberar asientos en bloque dentro de "{activeTeam.name}".
+                      {tr(
+                        `Selecciona alumnos para activar o liberar asientos en bloque dentro de "${activeTeam.name}".`,
+                        `Select learners to activate or release seats in bulk within "${tData(
+                          activeTeam.name
+                        )}".`
+                      )}
                     </p>
                   </div>
 
@@ -868,7 +1057,7 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                         onClick={selectAllWithoutActiveLicense}
                         className="px-3 py-1.5 rounded-full bg-[#FEF7E0] hover:bg-[#FEEFC3] text-[#B06000] border border-[#FDD663] text-[11px] font-semibold cursor-pointer"
                       >
-                        Seleccionar Sin Licencia (
+                        {tr('Seleccionar Sin Licencia', 'Select Unlicensed')} (
                         {activeTeam.members.filter((m) => m.status !== 'active').length})
                       </button>
                     )}
@@ -880,7 +1069,9 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                       className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] text-white text-xs font-semibold disabled:opacity-45 cursor-pointer"
                     >
                       <KeyRound className="w-3.5 h-3.5" />
-                      <span>Activar Licencias ({selectedEmails.size})</span>
+                      <span>
+                        {tr('Activar Licencias', 'Activate Licenses')} ({selectedEmails.size})
+                      </span>
                     </button>
 
                     <button
@@ -890,7 +1081,9 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                       className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#FCE8E6] hover:bg-[#FAD2CF] text-[#C5221F] border border-[#F6AEA9] text-xs font-semibold disabled:opacity-45 cursor-pointer"
                     >
                       <Unlock className="w-3.5 h-3.5" />
-                      <span>Liberar ({selectedEmails.size})</span>
+                      <span>
+                        {tr('Liberar', 'Release')} ({selectedEmails.size})
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -903,7 +1096,10 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                       type="text"
                       value={memberSearch}
                       onChange={(e) => setMemberSearch(e.target.value)}
-                      placeholder="Buscar por nombre o correo..."
+                      placeholder={tr(
+                        'Buscar por nombre o correo...',
+                        'Search by name or email...'
+                      )}
                       className="w-full bg-[#F8FAFD] border border-[#DADCE0] rounded-full pl-8 pr-3 py-1.5 text-xs text-[#202124] focus:outline-none focus:border-[#1A73E8]"
                     />
                   </div>
@@ -911,9 +1107,12 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                   <div className="flex items-center gap-1.5">
                     {(
                       [
-                        { id: 'all', label: 'Todos' },
-                        { id: 'active', label: 'Con Licencia' },
-                        { id: 'inactive', label: 'Pendientes / Liberados' },
+                        { id: 'all', label: tr('Todos', 'All') },
+                        { id: 'active', label: tr('Con Licencia', 'Licensed') },
+                        {
+                          id: 'inactive',
+                          label: tr('Pendientes / Liberados', 'Pending / Released'),
+                        },
                       ] as const
                     ).map((f) => (
                       <button
@@ -935,7 +1134,10 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                 {/* Roster Table */}
                 {filteredMembers.length === 0 ? (
                   <div className="py-10 text-center text-xs text-[#5F6368]">
-                    No hay alumnos que coincidan con el filtro en este equipo.
+                    {tr(
+                      'No hay alumnos que coincidan con el filtro en este equipo.',
+                      'No learners match the current filter in this team.'
+                    )}
                   </div>
                 ) : (
                   <div className="overflow-x-auto max-h-[380px] overflow-y-auto border border-[#E8EAED] rounded-2xl">
@@ -945,6 +1147,7 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                           <th className="py-2.5 px-3 w-8">
                             <button
                               type="button"
+                              title={tr('Seleccionar todos', 'Select all')}
                               onClick={selectAllFiltered}
                               className="text-[#5F6368] hover:text-[#1A73E8] cursor-pointer"
                             >
@@ -956,12 +1159,24 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                               )}
                             </button>
                           </th>
-                          <th className="py-2.5 px-3 font-semibold">Colaborador</th>
-                          <th className="py-2.5 px-3 font-semibold">Estado Licencia</th>
-                          <th className="py-2.5 px-3 font-semibold text-right">Aprobadas</th>
-                          <th className="py-2.5 px-3 font-semibold text-right">Horas</th>
-                          <th className="py-2.5 px-3 font-semibold text-right">Última Act.</th>
-                          <th className="py-2.5 px-3 font-semibold text-right">Acción Rápida</th>
+                          <th className="py-2.5 px-3 font-semibold">
+                            {tr('Colaborador', 'Learner')}
+                          </th>
+                          <th className="py-2.5 px-3 font-semibold">
+                            {tr('Estado Licencia', 'License Status')}
+                          </th>
+                          <th className="py-2.5 px-3 font-semibold text-right">
+                            {tr('Aprobadas', 'Passed')}
+                          </th>
+                          <th className="py-2.5 px-3 font-semibold text-right">
+                            {tr('Horas', 'Hours')}
+                          </th>
+                          <th className="py-2.5 px-3 font-semibold text-right">
+                            {tr('Última Act.', 'Last Active')}
+                          </th>
+                          <th className="py-2.5 px-3 font-semibold text-right">
+                            {tr('Acción Rápida', 'Quick Action')}
+                          </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#E8EAED] bg-white">
@@ -1013,10 +1228,10 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                                   }`}
                                 >
                                   {m.status === 'active'
-                                    ? 'Licencia Activa'
+                                    ? tr('Licencia Activa', 'Active License')
                                     : m.status === 'pending'
-                                    ? 'Pendiente'
-                                    : 'Liberada'}
+                                    ? tr('Pendiente', 'Pending')
+                                    : tr('Liberada', 'Released')}
                                 </span>
                               </td>
                               <td className="py-2.5 px-3 text-right font-mono font-semibold text-[#202124]">
@@ -1026,7 +1241,7 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                                 {m.hoursSpent}h
                               </td>
                               <td className="py-2.5 px-3 text-right font-mono text-[11px] text-[#5F6368]">
-                                {m.lastActivityDate || 'Sin act.'}
+                                {m.lastActivityDate || tr('Sin act.', 'No activity')}
                               </td>
                               <td className="py-2.5 px-3 text-right">
                                 {m.status !== 'active' ? (
@@ -1036,7 +1251,7 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                                     onClick={() => void handleBulkLicenseAction('assign', [m.email])}
                                     className="text-[11px] font-semibold text-[#1A73E8] hover:underline cursor-pointer"
                                   >
-                                    Activar licencia
+                                    {tr('Activar licencia', 'Activate license')}
                                   </button>
                                 ) : (
                                   <button
@@ -1045,7 +1260,7 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                                     onClick={() => void handleBulkLicenseAction('remove', [m.email])}
                                     className="text-[11px] font-medium text-[#5F6368] hover:text-[#C5221F] cursor-pointer"
                                   >
-                                    Liberar
+                                    {tr('Liberar', 'Release')}
                                   </button>
                                 )}
                               </td>
@@ -1060,7 +1275,10 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
             </>
           ) : (
             <div className="google-card p-12 text-center text-xs text-[#5F6368]">
-              Crea tu primer equipo a la izquierda para gestionar inscripciones y licencias.
+              {tr(
+                'Crea tu primer equipo a la izquierda para gestionar inscripciones y licencias.',
+                'Create your first team on the left to manage enrollments and seat licenses.'
+              )}
             </div>
           )}
         </div>
@@ -1069,21 +1287,32 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
       {/* Operational Audit Log */}
       <div className="google-card p-6 space-y-3">
         <h3 className="text-xs font-bold uppercase tracking-wider text-[#5F6368]">
-          Bitácora Reciente de Operaciones Administrativas ({overview.auditLogs.length})
+          {tr(
+            'Bitácora Reciente de Operaciones Administrativas',
+            'Recent Administrative Operations Log'
+          )}{' '}
+          ({overview.auditLogs.length})
         </h3>
         {overview.auditLogs.length === 0 ? (
           <p className="text-xs text-[#5F6368] py-4">
-            Aún no se han ejecutado cambios administrativos en esta sesión.
+            {tr(
+              'Aún no se han ejecutado cambios administrativos en esta sesión.',
+              'No administrative operations have been recorded in this session yet.'
+            )}
           </p>
         ) : (
           <div className="overflow-x-auto max-h-[240px] overflow-y-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead className="border-b border-[#E8EAED] text-[#5F6368]">
                 <tr>
-                  <th className="py-2 px-3 font-semibold">Fecha / Hora</th>
-                  <th className="py-2 px-3 font-semibold">Modo</th>
-                  <th className="py-2 px-3 font-semibold">Equipo</th>
-                  <th className="py-2 px-3 font-semibold">Detalle de Operación</th>
+                  <th className="py-2 px-3 font-semibold">
+                    {tr('Fecha / Hora', 'Date / Time')}
+                  </th>
+                  <th className="py-2 px-3 font-semibold">{tr('Modo', 'Mode')}</th>
+                  <th className="py-2 px-3 font-semibold">{tr('Equipo', 'Team')}</th>
+                  <th className="py-2 px-3 font-semibold">
+                    {tr('Detalle de Operación', 'Operation Details')}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E8EAED]">
@@ -1100,11 +1329,15 @@ export const AdminOperationsDashboard: React.FC<AdminOperationsDashboardProps> =
                             : 'bg-[#FEF7E0] text-[#B06000]'
                         }`}
                       >
-                        {log.mode === 'live' ? 'API en Vivo' : 'Simulación Demo'}
+                        {log.mode === 'live'
+                          ? tr('API en Vivo', 'Live API')
+                          : tr('Simulación Demo', 'Demo Simulation')}
                       </span>
                     </td>
-                    <td className="py-2 px-3 font-semibold text-[#202124]">{log.team_name}</td>
-                    <td className="py-2 px-3 text-[#3C4043]">{log.summary}</td>
+                    <td className="py-2 px-3 font-semibold text-[#202124]">
+                      {tData(log.team_name)}
+                    </td>
+                    <td className="py-2 px-3 text-[#3C4043]">{tData(log.summary)}</td>
                   </tr>
                 ))}
               </tbody>

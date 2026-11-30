@@ -1,6 +1,6 @@
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { storage } from './storage';
-import { translateLabel } from './i18n';
+import { AppLanguage, translateLabel, translateBackendText } from './i18n';
 import {
   AIQueryResponse,
   MemberAISummary,
@@ -10,13 +10,14 @@ import {
   NudgeCampaignDraft,
 } from '../types';
 
-const ADVISOR_ROLE_TITLE = 'Asesor Principal de Gestión del Conocimiento & Talento Cloud';
+const ADVISOR_ROLE_ES = 'Asesor Principal de Gestión del Conocimiento & Talento Cloud';
+const ADVISOR_ROLE_EN = 'Principal Cloud Talent & Knowledge Management Advisor';
 const FAST_FALLBACK_MODEL = 'gemini-2.5-flash-lite';
 
 const CERT_BY_CATEGORY: Record<string, { pro: string; assoc: string }> = {
   'AI & Machine Learning': {
     pro: 'Google Cloud Certified — Professional Machine Learning Engineer',
-    assoc: 'Google Cloud Certified — Cloud Digital Leader (Especialidad GenAI)',
+    assoc: 'Google Cloud Certified — Cloud Digital Leader (GenAI Specialty)',
   },
   'Data & Analytics': {
     pro: 'Google Cloud Certified — Professional Data Engineer',
@@ -101,22 +102,21 @@ export class GeminiIntelligenceAgent {
     }
   }
 
-  /**
-   * Executes Gemini with low-latency thinking (ThinkingLevel.LOW),
-   * strict AbortSignal timeout to prevent prefill queue stalls, 1 fast retry on 503,
-   * and automatic fallback to fast production models if cluster demand spikes.
-   */
   private async callGeminiWithFallback(options: {
     prompt: string;
     systemInstruction?: string;
     temperature?: number;
     jsonMode?: boolean;
     timeoutMs?: number;
+    lang?: AppLanguage;
   }): Promise<{ text: string; usedModel: string }> {
     this.ensureClient();
+    const isEn = options.lang === 'en';
     if (!this.ai) {
       throw new Error(
-        'Motor Gemini no configurado: define GEMINI_API_KEY o habilita GOOGLE_GENAI_USE_VERTEXAI=true con GCP_PROJECT_ID.'
+        isEn
+          ? 'Gemini engine is not configured: set GEMINI_API_KEY or enable GOOGLE_GENAI_USE_VERTEXAI=true with GCP_PROJECT_ID.'
+          : 'Motor Gemini no configurado: define GEMINI_API_KEY o habilita GOOGLE_GENAI_USE_VERTEXAI=true con GCP_PROJECT_ID.'
       );
     }
 
@@ -142,7 +142,7 @@ export class GeminiIntelligenceAgent {
     try {
       const text = await invokeOnce(this.model, primaryTimeout);
       if (text) return { text, usedModel: this.model };
-      throw new Error('Respuesta vacía del modelo primario');
+      throw new Error('Empty primary model response');
     } catch (firstErr: any) {
       await new Promise((r) => setTimeout(r, 650));
       try {
@@ -157,7 +157,10 @@ export class GeminiIntelligenceAgent {
 
       if (this.model !== fallbackCandidate) {
         const fallbackText = await invokeOnce(fallbackCandidate, 14000);
-        return { text: fallbackText, usedModel: `${fallbackCandidate} (respaldo)` };
+        return {
+          text: fallbackText,
+          usedModel: `${fallbackCandidate} (${isEn ? 'fallback' : 'respaldo'})`,
+        };
       }
       throw firstErr;
     }
@@ -211,12 +214,18 @@ export class GeminiIntelligenceAgent {
             adoption.historicalSummary.priorCohortsInactiveThisYear,
         },
       },
-      skillMaturity: matrix.levelDistribution.map((l) => `${l.level}: ${l.count} actividades (${l.percentage}%)`),
+      skillMaturity: matrix.levelDistribution.map(
+        (l) => `${l.level}: ${l.count} activities (${l.percentage}%)`
+      ),
       criticalSkillGaps: matrix.criticalGaps.slice(0, 6),
       certificationReadiness: {
         readyForExamVoucher: certs.certificationReadyCount,
-        topTracks: certs.pathsOverview.slice(0, 5).map((p) => `${p.pathName} (${p.activitiesCompleted} completadas, ${p.learnersEnrolled} alumnos)`),
-        topCandidates: certs.voucherCandidates.slice(0, 8).map((c) => `${c.name} [${c.team_name}] -> ${c.targetTrack} (${c.readinessScore}% listo, ${c.status})`),
+        topTracks: certs.pathsOverview
+          .slice(0, 5)
+          .map((p) => `${p.pathName} (${p.activitiesCompleted} completed, ${p.learnersEnrolled} learners)`),
+        topCandidates: certs.voucherCandidates
+          .slice(0, 8)
+          .map((c) => `${c.name} [${c.team_name}] -> ${c.targetTrack} (${c.readinessScore}% ready, ${c.status})`),
       },
       okrProgress: goals.goals.map((g) => ({
         title: g.config.title,
@@ -228,8 +237,10 @@ export class GeminiIntelligenceAgent {
       })),
       topLearners: overall.topLearners
         .slice(0, 12)
-        .map((l) => `${l.name} <${l.email}> (${l.team}): ${l.completedCount} aprobadas, ${l.hoursSpent}h`),
-      mostPopularTrainings: overall.mostPopularTrainings.slice(0, 6).map((t) => `${t.name} (${t.type}) - ${t.takenCount} inscripciones, prom ${t.avgScore}%`),
+        .map((l) => `${l.name} <${l.email}> (${l.team}): ${l.completedCount} passed, ${l.hoursSpent}h`),
+      mostPopularTrainings: overall.mostPopularTrainings
+        .slice(0, 6)
+        .map((t) => `${t.name} (${t.type}) - ${t.takenCount} enrollments, avg ${t.avgScore}%`),
       teams: teams.slice(0, 8).map((t) => ({
         team: t.name,
         slug: t.team_slug,
@@ -241,7 +252,7 @@ export class GeminiIntelligenceAgent {
         topFocusAreas: t.focusDistribution.slice(0, 3).map((f) => `${f.category} (${f.percentage}%)`),
         topPerformer: t.top10Members[0]
           ? `${t.top10Members[0].name} (${t.top10Members[0].completedCount} comp., ${t.top10Members[0].hoursSpent}h)`
-          : 'Sin actividad',
+          : 'No activity',
       })),
       catalogSample: catalog.slice(0, 15).map((c) => ({
         id: c.content_id,
@@ -255,11 +266,16 @@ export class GeminiIntelligenceAgent {
     };
   }
 
-  public async generateExecutiveReport(): Promise<{ report: string; model: string; generatedAt: string }> {
+  public async generateExecutiveReport(
+    lang: AppLanguage = 'es'
+  ): Promise<{ report: string; model: string; generatedAt: string }> {
     this.ensureClient();
+    const isEn = lang === 'en';
     if (!this.ai) {
       return {
-        report: 'La clave API de Gemini no está configurada. Por favor establece GEMINI_API_KEY en tu archivo .env.',
+        report: isEn
+          ? 'Gemini API key is not configured. Please set GEMINI_API_KEY in your .env file.'
+          : 'La clave API de Gemini no está configurada. Por favor establece GEMINI_API_KEY en tu archivo .env.',
         model: 'offline',
         generatedAt: new Date().toISOString(),
       };
@@ -268,7 +284,18 @@ export class GeminiIntelligenceAgent {
     const ctx = await this.buildFullContextSummary();
     const { _rawCatalog, _overall, ...cleanContext } = ctx;
 
-    const prompt = `Genera un **Reporte Ejecutivo Mensual de Capacitación Cloud e IA** completo, estructurado y listo para presentar a Dirección General y Recursos Humanos.
+    const prompt = isEn
+      ? `Generate a comprehensive, board-ready **Monthly Executive Cloud & AI Learning Report** in ENGLISH for C-Suite and HR Leadership.
+Live organization metrics:
+${JSON.stringify(cleanContext, null, 2)}
+
+Required structure in English (clear Markdown with **bold** and *italics*):
+1. **Executive Summary & Core KPIs**: Total learning hours, pass rate, and license ROI posture.
+2. **Adoption Funnel & Inactive Seat Optimization**: Activation funnel analysis, unused seats, and immediate license reclamation actions.
+3. **Team Performance & Critical Skill Gaps**: Leading vs. lagging teams and underserved cloud domains.
+4. **Standout Cloud Champions & Exam Voucher Candidates**: Top learners ready for official Google Cloud certification sponsorship.
+5. **OKR Progress & 30-Day Action Plan**: 4 concrete, measurable executive actions.`
+      : `Genera un **Reporte Ejecutivo Mensual de Capacitación Cloud e IA** completo, estructurado y listo para presentar a Dirección General y Recursos Humanos.
 Datos en vivo de la organización:
 ${JSON.stringify(cleanContext, null, 2)}
 
@@ -284,32 +311,38 @@ Estructura obligatoria en Español (con formato Markdown claro, **negritas** e *
         prompt,
         temperature: 0.25,
         timeoutMs: 22000,
+        lang,
       });
       return {
-        report: text || 'No se pudo generar el reporte ejecutivo.',
+        report:
+          text ||
+          (isEn ? 'Unable to generate executive report.' : 'No se pudo generar el reporte ejecutivo.'),
         model: usedModel,
         generatedAt: new Date().toISOString(),
       };
     } catch (err: any) {
       return {
-        report: `Error al generar el reporte con Gemini: ${err.message || String(err)}`,
+        report: isEn
+          ? `Error generating executive report with Gemini: ${err.message || String(err)}`
+          : `Error al generar el reporte con Gemini: ${err.message || String(err)}`,
         model: this.model,
         generatedAt: new Date().toISOString(),
       };
     }
   }
 
-  /**
-   * Individual Collaborator AI Talent & Certification Assessment powered by Google Gemini
-   */
   public async generateMemberSummary(
     email: string,
-    forceRefresh = false
+    forceRefresh = false,
+    lang: AppLanguage = 'es'
   ): Promise<MemberAISummary | null> {
     this.ensureClient();
+    const isEn = lang === 'en';
+    const advisorRole = isEn ? ADVISOR_ROLE_EN : ADVISOR_ROLE_ES;
     const cleanEmail = email.trim().toLowerCase();
-    if (!forceRefresh && this.memberSummaryCache.has(cleanEmail)) {
-      return this.memberSummaryCache.get(cleanEmail)!;
+    const cacheKey = `${cleanEmail}:${lang}`;
+    if (!forceRefresh && this.memberSummaryCache.has(cacheKey)) {
+      return this.memberSummaryCache.get(cacheKey)!;
     }
 
     const [member, catalog] = await Promise.all([
@@ -328,10 +361,9 @@ Estructura obligatoria en Español (con formato Markdown claro, **negritas** e *
     ).length;
 
     const primaryCatRaw = member.categories[0]?.category || 'Cloud Infrastructure';
-    const primaryCatEs = translateLabel(primaryCatRaw);
+    const primaryCatLocalized = translateLabel(primaryCatRaw, lang);
     const certOptions = CERT_BY_CATEGORY[primaryCatRaw] || CERT_BY_CATEGORY['Cloud Infrastructure'];
 
-    // Pick 3 relevant uncompleted courses/labs from the synced catalog
     const completedNamesSet = new Set(
       completedActs.map((a) => (a.Activity || '').toLowerCase().trim())
     );
@@ -357,7 +389,6 @@ Estructura obligatoria en Español (con formato Markdown claro, **negritas** e *
       .slice(0, 3)
       .map((x) => x.item);
 
-    // Deterministic baseline in case AI is offline or JSON parsing fails
     const baselineScore = Math.min(
       98,
       Math.round(
@@ -394,40 +425,61 @@ Estructura obligatoria en Español (con formato Markdown claro, **negritas** e *
         ? 'Intermedio'
         : 'Inicial';
 
+    const localizedTeamName = translateBackendText(member.team_name, lang);
+
     let summaryResult: MemberAISummary = {
       email: member.email,
       name: member.name,
-      assignedProfileRole: `Especialista en ${primaryCatEs}`,
+      assignedProfileRole: isEn
+        ? `${primaryCatLocalized} Specialist`
+        : `Especialista en ${primaryCatLocalized}`,
       maturityLevel: baselineMaturity,
-      primaryKnowledgeArea: primaryCatEs,
-      secondarySkills: member.categories.slice(0, 3).map((c) => translateLabel(c.category)),
-      studySummaryMarkdown:
-        member.totalActivities === 0
-          ? `**${member.name}** cuenta con asignación en *${translateLabel(member.team_name)}*, pero aún **no registra actividades concluidas** en Google Skills.`
-          : `**${member.name}** ha acreditado **${member.completedActivities} capacitaciones** (*${coursesCompleted} cursos* y *${labsPassed} laboratorios prácticos*) acumulando **${member.totalHours} horas** de estudio con **${member.passRate}%** de aprobación, concentrando su trayectoria en **${primaryCatEs}**.`,
+      primaryKnowledgeArea: primaryCatLocalized,
+      secondarySkills: member.categories.slice(0, 3).map((c) => translateLabel(c.category, lang)),
+      studySummaryMarkdown: isEn
+        ? member.totalActivities === 0
+          ? `**${member.name}** holds an assigned seat in *${localizedTeamName}*, with **no completed activities** recorded yet in Google Skills.`
+          : `**${member.name}** has passed **${member.completedActivities} trainings** (*${coursesCompleted} courses* and *${labsPassed} hands-on labs*), logging **${member.totalHours} learning hours** with a **${member.passRate}%** pass rate focused on **${primaryCatLocalized}**.`
+        : member.totalActivities === 0
+        ? `**${member.name}** cuenta con asignación en *${localizedTeamName}*, pero aún **no registra actividades concluidas** en Google Skills.`
+        : `**${member.name}** ha acreditado **${member.completedActivities} capacitaciones** (*${coursesCompleted} cursos* y *${labsPassed} laboratorios prácticos*) acumulando **${member.totalHours} horas** de estudio con **${member.passRate}%** de aprobación, concentrando su trayectoria en **${primaryCatLocalized}**.`,
       certificationAssessment: {
         isEligible: baselineEligible,
         statusLabel: baselineStatus,
         recommendedCertification: baselineCert,
         readinessScore: member.totalActivities === 0 ? 5 : baselineScore,
-        rationaleMarkdown: baselineEligible
+        rationaleMarkdown: isEn
+          ? baselineEligible
+            ? `Demonstrates strong **hands-on and theoretical readiness** (*${labsPassed} labs passed* & *${member.totalHours} hrs*) to sit for **${baselineCert}**.`
+            : `Completing at least **${Math.max(2, 10 - member.completedActivities)} additional hands-on labs** in *${primaryCatLocalized}* is recommended to reach optimal exam readiness.`
+          : baselineEligible
           ? `Cumple con la **base práctica y teórica necesaria** (*${labsPassed} labs aprobados* y *${member.totalHours} hrs*) para presentar exitosamente **${baselineCert}**.`
-          : `Se recomienda completar al menos **${Math.max(2, 10 - member.completedActivities)} laboratorios prácticos adicionales** en *${primaryCatEs}* para alcanzar el umbral óptimo de examen.`,
+          : `Se recomienda completar al menos **${Math.max(2, 10 - member.completedActivities)} laboratorios prácticos adicionales** en *${primaryCatLocalized}* para alcanzar el umbral óptimo de examen.`,
       },
-      progressionStepsMarkdown: [
-        `Consolidar práctica avanzada en **${primaryCatEs}** mediante laboratorios guiados con calificación superior al *85%*.`,
-        pendingOrFailedActs.length > 0
-          ? `Concluir las **${pendingOrFailedActs.length} actividades en curso o pendientes** registradas en su historial reciente.`
-          : `Explorar una ruta complementaria de *IA Generativa o Seguridad Cloud* para ampliar su perfil transversal.`,
-        `Realizar simulacro cronometrado rumbo a la certificación **${baselineCert}**.`,
-      ],
+      progressionStepsMarkdown: isEn
+        ? [
+            `Deepen hands-on mastery in **${primaryCatLocalized}** through guided labs targeting scores above *85%*.`,
+            pendingOrFailedActs.length > 0
+              ? `Complete the **${pendingOrFailedActs.length} in-progress or pending activities** in their recent learning log.`
+              : `Explore a complementary *Generative AI or Cloud Security* track to broaden cross-functional impact.`,
+            `Schedule a timed practice assessment toward **${baselineCert}**.`,
+          ]
+        : [
+            `Consolidar práctica avanzada en **${primaryCatLocalized}** mediante laboratorios guiados con calificación superior al *85%*.`,
+            pendingOrFailedActs.length > 0
+              ? `Concluir las **${pendingOrFailedActs.length} actividades en curso o pendientes** registradas en su historial reciente.`
+              : `Explorar una ruta complementaria de *IA Generativa o Seguridad Cloud* para ampliar su perfil transversal.`,
+            `Realizar simulacro cronometrado rumbo a la certificación **${baselineCert}**.`,
+          ],
       recommendedCatalogItems: candidateCatalog.map((c) => ({
         name: c.name,
         type: c.content_type,
-        category: translateLabel(c.category),
-        level: translateLabel(c.level || 'intermediate'),
+        category: translateLabel(c.category, lang),
+        level: translateLabel(c.level || 'intermediate', lang),
         url: c.url || 'https://www.skills.google/catalog',
-        reason: `Siguiente paso ideal para fortalecer ${translateLabel(c.category)}.`,
+        reason: isEn
+          ? `Ideal next step to strengthen ${translateLabel(c.category, 'en')}.`
+          : `Siguiente paso ideal para fortalecer ${translateLabel(c.category, 'es')}.`,
       })),
       generatedByModel: this.model,
       generatedAt: new Date().toISOString(),
@@ -435,39 +487,69 @@ Estructura obligatoria en Español (con formato Markdown claro, **negritas** e *
 
     if (this.ai) {
       const memberPayload = {
-        nombre: member.name,
-        equipo: translateLabel(member.team_name),
-        totalActividades: member.totalActivities,
-        aprobadas: member.completedActivities,
-        cursosAprobados: coursesCompleted,
-        labsAprobados: labsPassed,
-        rutasCompletadas: pathsCompleted,
-        horasTotales: member.totalHours,
-        tasaAprobacion: `${member.passRate}%`,
-        distribucionDominios: member.categories.map((c) => ({
-          dominio: translateLabel(c.category),
-          modulos: c.count,
-          horas: c.hours,
+        name: member.name,
+        team: localizedTeamName,
+        totalActivities: member.totalActivities,
+        passedActivities: member.completedActivities,
+        coursesCompleted,
+        labsPassed,
+        pathsCompleted,
+        totalHours: member.totalHours,
+        passRate: `${member.passRate}%`,
+        domainBreakdown: member.categories.map((c) => ({
+          domain: translateLabel(c.category, lang),
+          modules: c.count,
+          hours: c.hours,
         })),
-        ultimasCapacitacionesAprobadas: completedActs.slice(0, 22).map((a) => ({
-          titulo: a.Activity,
-          tipo: a['Activity Type'],
-          rutaPadre: a['Parent Name'] || undefined,
-          minutos: a['Learning time (minutes)'],
+        recentPassedTrainings: completedActs.slice(0, 22).map((a) => ({
+          title: a.Activity,
+          type: a['Activity Type'],
+          parentPath: a['Parent Name'] || undefined,
+          minutes: a['Learning time (minutes)'],
         })),
-        enCursoOPendientes: pendingOrFailedActs.slice(0, 6).map((a) => ({
-          titulo: a.Activity,
-          tipo: a['Activity Type'],
+        inProgressOrPending: pendingOrFailedActs.slice(0, 6).map((a) => ({
+          title: a.Activity,
+          type: a['Activity Type'],
         })),
-        cursosCatalogoSugeridos: candidateCatalog.map((c) => ({
-          nombre: c.name,
-          tipo: c.content_type,
-          categoria: translateLabel(c.category),
-          nivel: c.level,
+        suggestedCatalogCourses: candidateCatalog.map((c) => ({
+          name: c.name,
+          type: c.content_type,
+          category: translateLabel(c.category, lang),
+          level: c.level,
         })),
       };
 
-      const aiPrompt = `Eres Google Gemini actuando como "${ADVISOR_ROLE_TITLE}" de Google Cloud para la organización.
+      const aiPrompt = isEn
+        ? `You are Google Gemini acting as "${advisorRole}" for the organization.
+Evaluate this learner's real Google Skills transcript and produce a VERY CONCISE, accurate executive assessment.
+
+Learner transcript:
+${JSON.stringify(memberPayload)}
+
+Return EXCLUSIVELY a valid JSON object (no \`\`\`json blocks) with all text fields in ENGLISH (keep maturityLevel and statusLabel as exact canonical enum values):
+{
+  "assignedProfileRole": "Concrete professional archetype in English (e.g. 'BigQuery & Data Engineering Specialist', 'Emerging Cloud Architect', 'Generative AI Practitioner')",
+  "maturityLevel": "Inicial" | "Intermedio" | "Avanzado" | "Champion Cloud",
+  "primaryKnowledgeArea": "Clear primary knowledge domain in English",
+  "secondarySkills": ["Specific skill/service 1", "Skill 2", "Skill 3"],
+  "studySummaryMarkdown": "VERY CONCISE summary (max 2-3 sentences) in English using **bold** and *italics* highlighting mastered technologies and learning consistency.",
+  "isEligible": true or false,
+  "statusLabel": "Apto para Certificación" | "En Preparación Avanzada" | "Etapa Fundacional",
+  "recommendedCertification": "Exact official Google Cloud certification title",
+  "readinessScore": 85,
+  "rationaleMarkdown": "1-2 concise sentences in English with **bold** and *italics* explaining why they are exam-ready today or what specific milestone remains.",
+  "progressionStepsMarkdown": [
+    "Concrete action step 1 in English (1 line with **bold** and *italics*)",
+    "Concrete action step 2 in English (1 line with **bold** and *italics*)",
+    "Concrete action step 3 in English (1 line with **bold** and *italics*)"
+  ],
+  "catalogReasons": [
+    "1-line reason in English for suggested course 1",
+    "1-line reason in English for suggested course 2",
+    "1-line reason in English for suggested course 3"
+  ]
+}`
+        : `Eres Google Gemini actuando como "${advisorRole}" de Google Cloud para la organización.
 Evalúa el expediente individual real de este colaborador y genera un diagnóstico ejecutivo, MUY CONCISO y preciso.
 
 Expediente del colaborador:
@@ -503,6 +585,7 @@ Devuelve EXCLUSIVAMENTE un objeto JSON válido (sin bloques \`\`\`json) con esta
           temperature: 0.2,
           jsonMode: true,
           timeoutMs: 18000,
+          lang,
         });
 
         const cleaned = text.replace(/```json|```/g, '').trim();
@@ -552,12 +635,14 @@ Devuelve EXCLUSIVAMENTE un objeto JSON válido (sin bloques \`\`\`json) con esta
           recommendedCatalogItems: candidateCatalog.map((c, idx) => ({
             name: c.name,
             type: c.content_type,
-            category: translateLabel(c.category),
-            level: translateLabel(c.level || 'intermediate'),
+            category: translateLabel(c.category, lang),
+            level: translateLabel(c.level || 'intermediate', lang),
             url: c.url || 'https://www.skills.google/catalog',
             reason:
               (Array.isArray(p.catalogReasons) && p.catalogReasons[idx]) ||
-              `Recomendado para avanzar en ${translateLabel(c.category)}.`,
+              (isEn
+                ? `Recommended to advance in ${translateLabel(c.category, 'en')}.`
+                : `Recomendado para avanzar en ${translateLabel(c.category, 'es')}.`),
           })),
           generatedByModel: usedModel,
           generatedAt: new Date().toISOString(),
@@ -567,27 +652,48 @@ Devuelve EXCLUSIVAMENTE un objeto JSON válido (sin bloques \`\`\`json) con esta
       }
     }
 
-    this.memberSummaryCache.set(cleanEmail, summaryResult);
+    this.memberSummaryCache.set(cacheKey, summaryResult);
     return summaryResult;
   }
 
   public async query(
     userPrompt: string,
-    history?: { role: 'user' | 'model'; parts: { text: string }[] }[]
+    history?: { role: 'user' | 'model'; parts: { text: string }[] }[],
+    lang: AppLanguage = 'es'
   ): Promise<AIQueryResponse> {
     this.ensureClient();
+    const isEn = lang === 'en';
+    const advisorRole = isEn ? ADVISOR_ROLE_EN : ADVISOR_ROLE_ES;
+
     if (!this.ai) {
       return {
-        answer:
-          'La clave API de Gemini no está configurada. Por favor establece `GEMINI_API_KEY` en tu entorno o archivo `.env`.',
-        advisorRole: ADVISOR_ROLE_TITLE,
+        answer: isEn
+          ? 'Gemini API key is not configured. Please set `GEMINI_API_KEY` in your environment or `.env` file.'
+          : 'La clave API de Gemini no está configurada. Por favor establece `GEMINI_API_KEY` en tu entorno o archivo `.env`.',
+        advisorRole,
       };
     }
 
     const ctx = await this.buildFullContextSummary();
     const { _rawCatalog: catalog, _overall: overall, ...contextSummary } = ctx;
 
-    const systemInstruction = `Eres **Google Gemini**, actuando estrictamente bajo el rol de **${ADVISOR_ROLE_TITLE}** de Google Cloud para la organización.
+    const systemInstruction = isEn
+      ? `You are **Google Gemini**, acting strictly as **${advisorRole}** for the organization.
+You are an executive authority on learning analytics (L&D), Cloud/AI skill architecture, official Google Cloud certifications, and talent ROI.
+
+Live Organization Analytics Database:
+${JSON.stringify(contextSummary)}
+
+STRICT FORMATTING & VOICE RULES (MANDATORY):
+1. **LANGUAGE & EXECUTIVE VOICE**: Respond ALWAYS in crisp, confident, analytical **ENGLISH** — actionable and never generic.
+2. **MAXIMUM CONCISENESS**: Be sharp and concise (**110 to 160 words max**, unless the user explicitly asks for an extended list). No fluff or filler intros.
+3. **RICH MARKDOWN**:
+   - ALWAYS open with a 1–2 line executive callout:
+     \`> **Advisor Verdict:** ...\` combining **bold** for key figures and *italics* for strategic diagnosis.
+   - Use short headings (\`###\`), **bold** for metrics/names, *italics* for technical concepts or maturity tiers, and crisp bullet points (or a compact **Markdown table** when comparing people or teams).
+4. **ASSIGN ARCHETYPES**: When mentioning learners or teams, assign them an italicized archetype (e.g. *Cloud Champion*, *Data & AI Specialist*, *Voucher-Ready Candidate*, *Adoption Driver Team*, *At-Risk Segment*).
+5. **ACTIONABLE CLOSE**: Always close with \`### 🎯 Immediate Recommendation\` followed by 1–2 concrete bullet points.`
+      : `Eres **Google Gemini**, actuando estrictamente bajo el rol de **${advisorRole}** de Google Cloud para la organización.
 Eres una autoridad ejecutiva en analítica de aprendizaje (L&D), arquitectura de competencias Cloud/IA, certificaciones oficiales y retorno de inversión de talento.
 
 Base de Datos en Vivo de la Organización:
@@ -610,11 +716,13 @@ REGLAS ESTRICTAS DE ESTILO Y FORMATO (OBLIGATORIAS):
         .filter((h) => h.parts?.[0]?.text)
         .map(
           (h) =>
-            `${h.role === 'user' ? 'Directivo' : 'Asesor'}: ${h.parts[0].text.slice(0, 500)}`
+            `${h.role === 'user' ? (isEn ? 'Executive' : 'Directivo') : isEn ? 'Advisor' : 'Asesor'}: ${h.parts[0].text.slice(0, 500)}`
         )
         .join('\n');
       if (recentTurns) {
-        combinedPrompt = `Contexto breve de la conversación previa:\n${recentTurns}\n\nNueva pregunta del directivo:\n${userPrompt}`;
+        combinedPrompt = isEn
+          ? `Recent conversation context:\n${recentTurns}\n\nNew executive question:\n${userPrompt}`
+          : `Contexto breve de la conversación previa:\n${recentTurns}\n\nNueva pregunta del directivo:\n${userPrompt}`;
       }
     }
 
@@ -624,6 +732,7 @@ REGLAS ESTRICTAS DE ESTILO Y FORMATO (OBLIGATORIAS):
         systemInstruction,
         temperature: 0.2,
         timeoutMs: 18000,
+        lang,
       });
 
       const recommendations: { title: string; type: string; url?: string; reason: string }[] = [];
@@ -638,20 +747,20 @@ REGLAS ESTRICTAS DE ESTILO Y FORMATO (OBLIGATORIAS):
               title: item.name,
               type: item.content_type,
               url: item.url,
-              reason: `Seleccionado por el Asesor para fortalecer ${translateLabel(item.category)}`,
+              reason: isEn
+                ? `Selected by the Advisor to strengthen ${translateLabel(item.category, 'en')}`
+                : `Seleccionado por el Asesor para fortalecer ${translateLabel(item.category, 'es')}`,
             });
           }
         }
       }
 
       return {
-        answer: answer || 'No se generó respuesta.',
-        advisorRole: ADVISOR_ROLE_TITLE,
-        toolCallsExecuted: [
-          'auditarTalentoOrganizacional',
-          'evaluarDominiosCloud',
-          'diagnosticarCertificaciones',
-        ],
+        answer: answer || (isEn ? 'No response generated.' : 'No se generó respuesta.'),
+        advisorRole,
+        toolCallsExecuted: isEn
+          ? ['auditOrganizationTalent', 'evaluateCloudDomains', 'assessCertifications']
+          : ['auditarTalentoOrganizacional', 'evaluarDominiosCloud', 'diagnosticarCertificaciones'],
         metricsContext: {
           model: usedModel,
           activeLearners: overall.totalActiveLearners,
@@ -662,23 +771,24 @@ REGLAS ESTRICTAS DE ESTILO Y FORMATO (OBLIGATORIAS):
       };
     } catch (err: any) {
       return {
-        answer: `> **Aviso del Asesor:** No fue posible procesar la consulta con Gemini en este instante (*${err.message || String(err)}*). Intenta nuevamente en unos segundos.`,
-        advisorRole: ADVISOR_ROLE_TITLE,
+        answer: isEn
+          ? `> **Advisor Notice:** Unable to process the Gemini query right now (*${err.message || String(err)}*). Please try again in a few seconds.`
+          : `> **Aviso del Asesor:** No fue posible procesar la consulta con Gemini en este instante (*${err.message || String(err)}*). Intenta nuevamente en unos segundos.`,
+        advisorRole,
       };
     }
   }
 
-  /**
-   * MODULE 6: AI Curriculum Builder — Generates a week-by-week learning roadmap from the synced catalog
-   */
   public async generateCurriculumPlan(params: {
     teamSlug: string;
     targetRole: string;
     weeksCount: number;
     hoursPerWeek: number;
+    lang?: AppLanguage;
   }): Promise<CurriculumPlan> {
     this.ensureClient();
-    const { teamSlug, targetRole, weeksCount, hoursPerWeek } = params;
+    const { teamSlug, targetRole, weeksCount, hoursPerWeek, lang = 'es' } = params;
+    const isEn = lang === 'en';
 
     const [catalog, matrix, teams] = await Promise.all([
       storage.getCatalog(),
@@ -687,20 +797,22 @@ REGLAS ESTRICTAS DE ESTILO Y FORMATO (OBLIGATORIAS):
     ]);
 
     const teamObj = teams.find((t) => t.slug === teamSlug);
-    const team_name = teamSlug === 'org-all' ? 'Toda la Organización' : teamObj?.name || teamSlug;
+    const rawTeamName = teamSlug === 'org-all' ? 'Toda la Organización' : teamObj?.name || teamSlug;
+    const displayTeamName = translateBackendText(rawTeamName, lang);
 
     const teamGaps =
-      matrix.criticalGaps.find((g) => g.team_name === team_name)?.missingCategories || [
+      matrix.criticalGaps.find((g) => g.team_name === rawTeamName)?.missingCategories || [
         'AI & Machine Learning',
         'Data & Analytics',
       ];
 
-    // Match relevant catalog items based on targetRole keywords + team gaps
     const roleLower = targetRole.toLowerCase();
     const scoreCatalogItem = (c: (typeof catalog)[0]): number => {
       let s = 0;
       const text = `${c.name} ${c.description} ${c.category}`.toLowerCase();
-      if (roleLower.includes('arquitect') && (text.includes('architect') || text.includes('infrastructure') || text.includes('compute') || text.includes('vpc'))) s += 5;
+      if (roleLower.includes('arquitect') || roleLower.includes('architect')) {
+        if (text.includes('architect') || text.includes('infrastructure') || text.includes('compute') || text.includes('vpc')) s += 5;
+      }
       if ((roleLower.includes('ia') || roleLower.includes('genai') || roleLower.includes('ai') || roleLower.includes('ml')) && (c.category === 'AI & Machine Learning' || text.includes('vertex') || text.includes('gemini') || text.includes('generative'))) s += 6;
       if ((roleLower.includes('dato') || roleLower.includes('data') || roleLower.includes('analit') || roleLower.includes('bi')) && (c.category === 'Data & Analytics' || text.includes('bigquery') || text.includes('looker') || text.includes('spark'))) s += 6;
       if ((roleLower.includes('seguridad') || roleLower.includes('sec') || roleLower.includes('iam')) && c.category === 'Cloud Security & IAM') s += 6;
@@ -716,24 +828,33 @@ REGLAS ESTRICTAS DE ESTILO Y FORMATO (OBLIGATORIAS):
       .slice(0, 60)
       .map((x) => x.item);
 
-    // Order by progression: introductory -> intermediate -> advanced
     const levelOrder: Record<string, number> = { introductory: 0, intermediate: 1, advanced: 2 };
-    rankedCatalog.sort((a, b) => (levelOrder[a.level || 'intermediate'] ?? 1) - (levelOrder[b.level || 'intermediate'] ?? 1));
+    rankedCatalog.sort(
+      (a, b) => (levelOrder[a.level || 'intermediate'] ?? 1) - (levelOrder[b.level || 'intermediate'] ?? 1)
+    );
 
     const targetMinutesPerWeek = Math.max(45, hoursPerWeek * 60);
     const modulesPerWeek = Math.max(2, Math.min(4, Math.round(targetMinutesPerWeek / 45)));
 
-    // Build deterministic baseline curriculum weeks from real catalog items
     const weeks: CurriculumWeek[] = [];
     let cursor = 0;
-    const defaultThemes = [
-      'Fundamentos Esenciales y Arquitectura Base',
-      'Implementación Práctica y Servicios Core',
-      'Integración, Automatización y Mejores Prácticas',
-      'Casos Avanzados, Seguridad y Producción',
-      'Optimización de Alto Desempeño',
-      'Preparación Final y Consolidación de Proyecto',
-    ];
+    const defaultThemes = isEn
+      ? [
+          'Core Foundations & Reference Architecture',
+          'Hands-On Implementation & Core Services',
+          'Integration, Automation & Best Practices',
+          'Advanced Scenarios, Security & Production',
+          'High-Performance Optimization',
+          'Final Readiness & Capstone Consolidation',
+        ]
+      : [
+          'Fundamentos Esenciales y Arquitectura Base',
+          'Implementación Práctica y Servicios Core',
+          'Integración, Automatización y Mejores Prácticas',
+          'Casos Avanzados, Seguridad y Producción',
+          'Optimización de Alto Desempeño',
+          'Preparación Final y Consolidación de Proyecto',
+        ];
 
     for (let w = 1; w <= weeksCount; w++) {
       const weekMods = [];
@@ -746,11 +867,15 @@ REGLAS ESTRICTAS DE ESTILO Y FORMATO (OBLIGATORIAS):
             content_id: chosen.content_id,
             name: chosen.name,
             content_type: chosen.content_type,
-            level: chosen.level || (w === 1 ? 'introductory' : w === weeksCount ? 'advanced' : 'intermediate'),
+            level:
+              chosen.level ||
+              (w === 1 ? 'introductory' : w === weeksCount ? 'advanced' : 'intermediate'),
             category: chosen.category,
             estimatedMinutes: estMin,
             url: chosen.url || 'https://www.skills.google/catalog',
-            objective: `Dominar habilidades prácticas de ${chosen.category} aplicadas al rol de ${targetRole}.`,
+            objective: isEn
+              ? `Master hands-on ${chosen.category} capabilities applied to the ${targetRole} role.`
+              : `Dominar habilidades prácticas de ${chosen.category} aplicadas al rol de ${targetRole}.`,
           });
         }
       }
@@ -762,14 +887,37 @@ REGLAS ESTRICTAS DE ESTILO Y FORMATO (OBLIGATORIAS):
       });
     }
 
-    let executiveSummary = `Ruta estructurada de ${weeksCount} semanas (${hoursPerWeek} hrs/semana) diseñada específicamente para ${team_name} hacia el perfil "${targetRole}", priorizando módulos prácticos oficiales del catálogo de Google Skills.`;
+    let executiveSummary = isEn
+      ? `Structured ${weeksCount}-week learning path (${hoursPerWeek} hrs/week) tailored for ${displayTeamName} toward the "${targetRole}" role, prioritizing official hands-on modules from the Google Skills catalog.`
+      : `Ruta estructurada de ${weeksCount} semanas (${hoursPerWeek} hrs/semana) diseñada específicamente para ${displayTeamName} hacia el perfil "${targetRole}", priorizando módulos prácticos oficiales del catálogo de Google Skills.`;
     let usedModel = this.model;
 
-    // Enhance themes, executive summary, and module learning objectives with Google Gemini
     if (this.ai) {
       try {
-        const aiPrompt = `Eres un Arquitecto de Aprendizaje Google Cloud.
-Se ha seleccionado la siguiente estructura curricular real del catálogo de Google Skills para el equipo "${team_name}" con el rol objetivo "${targetRole}" (${weeksCount} semanas, ${hoursPerWeek}h/semana). Brechas detectadas del equipo: ${teamGaps.join(', ')}.
+        const aiPrompt = isEn
+          ? `You are a Google Cloud Learning Architect.
+The following curriculum structure has been selected from the official Google Skills catalog for team "${displayTeamName}" targeting role "${targetRole}" (${weeksCount} weeks, ${hoursPerWeek}h/week). Detected team skill gaps: ${teamGaps.join(', ')}.
+
+Selected weeks and modules:
+${JSON.stringify(
+  weeks.map((w) => ({
+    weekNumber: w.weekNumber,
+    modules: w.modules.map((m) => m.name),
+  })),
+  null,
+  2
+)}
+
+Return EXCLUSIVELY a valid JSON object (no \`\`\` blocks) in ENGLISH:
+{
+  "executiveSummary": "2-3 sentence executive summary explaining the strategic impact of this roadmap for the team.",
+  "weekThemes": ["Compelling Week 1 Title", "Compelling Week 2 Title"],
+  "moduleObjectives": [
+    ["1-line practical objective for week 1 module 1"]
+  ]
+}`
+          : `Eres un Arquitecto de Aprendizaje Google Cloud.
+Se ha seleccionado la siguiente estructura curricular real del catálogo de Google Skills para el equipo "${displayTeamName}" con el rol objetivo "${targetRole}" (${weeksCount} semanas, ${hoursPerWeek}h/semana). Brechas detectadas del equipo: ${teamGaps.join(', ')}.
 
 Semanas y cursos seleccionados:
 ${JSON.stringify(
@@ -784,10 +932,9 @@ ${JSON.stringify(
 Devuelve EXCLUSIVAMENTE un objeto JSON válido (sin bloques markdown \`\`\`) con esta estructura exacta en Español:
 {
   "executiveSummary": "Resumen ejecutivo de 2-3 oraciones explicando el impacto estratégico de esta ruta para el equipo.",
-  "weekThemes": ["Título atractivo Semana 1", "Título atractivo Semana 2", ...],
+  "weekThemes": ["Título atractivo Semana 1", "Título atractivo Semana 2"],
   "moduleObjectives": [
-    ["Objetivo práctico de 1 línea para módulo 1 de semana 1", ...],
-    ...
+    ["Objetivo práctico de 1 línea para módulo 1 de semana 1"]
   ]
 }`;
 
@@ -796,6 +943,7 @@ Devuelve EXCLUSIVAMENTE un objeto JSON válido (sin bloques markdown \`\`\`) con
           temperature: 0.25,
           jsonMode: true,
           timeoutMs: 18000,
+          lang,
         });
         usedModel = m;
         const rawText = text.replace(/```json|```/g, '').trim();
@@ -813,8 +961,8 @@ Devuelve EXCLUSIVAMENTE un objeto JSON válido (sin bloques markdown \`\`\`) con
             }
           });
         }
-      } catch (e) {
-        // Keep high-quality deterministic Spanish titles & summary if JSON parse fails
+      } catch {
+        // Keep deterministic fallback titles & summary
       }
     }
 
@@ -822,7 +970,7 @@ Devuelve EXCLUSIVAMENTE un objeto JSON válido (sin bloques markdown \`\`\`) con
       id: `plan-${Date.now()}`,
       targetRole,
       team_slug: teamSlug,
-      team_name,
+      team_name: displayTeamName,
       weeksCount,
       hoursPerWeek,
       detectedGapsAddressed: teamGaps.slice(0, 4),
@@ -836,30 +984,55 @@ Devuelve EXCLUSIVAMENTE un objeto JSON válido (sin bloques markdown \`\`\`) con
     return plan;
   }
 
-  /**
-   * MODULE 7: Nudge & Engagement Campaign Generator
-   */
   public async generateNudgeCampaign(params: {
     segmentId: CampaignSegmentId;
     channel: 'email' | 'chat';
     tone: 'ejecutivo' | 'motivacional' | 'urgente';
+    lang?: AppLanguage;
   }): Promise<NudgeCampaignDraft> {
     this.ensureClient();
-    const { segmentId, channel, tone } = params;
+    const { segmentId, channel, tone, lang = 'es' } = params;
+    const isEn = lang === 'en';
     const segments = await storage.computeNudgeSegments();
     const targetSeg = segments.find((s) => s.id === segmentId) || segments[0];
 
-    const labName = targetSeg.suggestedStarterLab?.name || 'Google Cloud Fundamentals: Core Infrastructure';
+    const segTitle = translateBackendText(targetSeg.title, lang);
+    const segSubtitle = translateBackendText(targetSeg.subtitle, lang);
+    const labName =
+      targetSeg.suggestedStarterLab?.name || 'Google Cloud Fundamentals: Core Infrastructure';
     const labUrl = targetSeg.suggestedStarterLab?.url || 'https://www.skills.google/catalog';
     const recipientEmails = targetSeg.sampleRecipients.map((r) => r.email);
 
-    let subject = `Impulsa tu desarrollo en Google Skills — ${targetSeg.title}`;
-    let messageBody = `Hola {{Nombre}},\n\nTe invitamos a aprovechar tu licencia activa de Google Skills en la organización. Te recomendamos comenzar hoy con un módulo práctico de 30 minutos:\n\n👉 ${labName}\n🔗 ${labUrl}\n\n¡Mucho éxito en tu ruta de aprendizaje!`;
+    let subject = isEn
+      ? `Accelerate your Google Cloud skills — ${segTitle}`
+      : `Impulsa tu desarrollo en Google Skills — ${segTitle}`;
+    let messageBody = isEn
+      ? `Hi {{Name}},\n\nMake the most of your active Google Skills license. We recommend kicking off today with a 30-minute hands-on module:\n\n👉 ${labName}\n🔗 ${labUrl}\n\nLet's build great cloud skills together!`
+      : `Hola {{Nombre}},\n\nTe invitamos a aprovechar tu licencia activa de Google Skills en la organización. Te recomendamos comenzar hoy con un módulo práctico de 30 minutos:\n\n👉 ${labName}\n🔗 ${labUrl}\n\n¡Mucho éxito en tu ruta de aprendizaje!`;
     let usedCampaignModel = this.model;
 
+    const toneEnMap: Record<string, string> = {
+      ejecutivo: 'EXECUTIVE',
+      motivacional: 'MOTIVATIONAL',
+      urgente: 'URGENT',
+    };
+
     if (this.ai) {
-      const prompt = `Redacta una campaña de comunicación interna en ESPAÑOL para colaboradores de la organización inscritos en Google Skills.
-- Segmento objetivo: "${targetSeg.title}" (${targetSeg.subtitle}). Total personas en segmento: ${targetSeg.count}.
+      const prompt = isEn
+        ? `Draft an internal engagement campaign in ENGLISH for organization learners enrolled in Google Skills.
+- Target segment: "${segTitle}" (${segSubtitle}). Total learners in segment: ${targetSeg.count}.
+- Channel: ${channel === 'email' ? 'Corporate Email' : 'Google Chat / Slack Direct Message (concise, subtle emojis, bullet points)'}.
+- Requested tone: ${toneEnMap[tone] || tone.toUpperCase()}.
+- Recommended starter module: "${labName}" (${labUrl}).
+- Use {{Name}} placeholder for greeting personalization.
+
+Return EXCLUSIVELY valid JSON (no \`\`\` blocks) with keys:
+{
+  "subject": "Compelling subject line (or header if chat)",
+  "messageBody": "Full ready-to-send message body in English"
+}`
+        : `Redacta una campaña de comunicación interna en ESPAÑOL para colaboradores de la organización inscritos en Google Skills.
+- Segmento objetivo: "${segTitle}" (${segSubtitle}). Total personas en segmento: ${targetSeg.count}.
 - Canal: ${channel === 'email' ? 'Correo Electrónico Corporativo' : 'Mensaje directo de Google Chat / Slack (breve, con emojis sutiles y viñetas)'}.
 - Tono solicitado: ${tone.toUpperCase()}.
 - Módulo recomendado para romper la inercia o avanzar: "${labName}" (${labUrl}).
@@ -877,13 +1050,14 @@ Devuelve EXCLUSIVAMENTE un JSON válido (sin bloques markdown \`\`\`) con las ll
           temperature: 0.35,
           jsonMode: true,
           timeoutMs: 18000,
+          lang,
         });
         usedCampaignModel = m;
         const cleaned = text.replace(/```json|```/g, '').trim();
         const parsed = JSON.parse(cleaned);
         if (parsed.subject) subject = parsed.subject;
         if (parsed.messageBody) messageBody = parsed.messageBody;
-      } catch (err) {
+      } catch {
         // Fallback to default template
       }
     }

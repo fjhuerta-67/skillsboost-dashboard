@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   Code2,
 } from 'lucide-react';
+import { useLanguage } from '../contexts/LanguageContext';
 
 export type ActiveTab =
   | 'overall'
@@ -45,13 +46,13 @@ interface NavigationProps {
   onTabChange: (tab: ActiveTab) => void;
 }
 
-type GroupName = 'Analítica' | 'Talento y Acción' | 'Dirección e IA';
+type GroupKey = 'analytics' | 'talent' | 'executive';
 
 interface TabItem {
   id: ActiveTab;
   label: string;
   icon: React.ElementType;
-  group: GroupName;
+  group: GroupKey;
   accent: 'blue' | 'green' | 'yellow' | 'red' | 'purple';
   highlight?: boolean;
 }
@@ -87,53 +88,61 @@ const ACCENT_STYLES: Record<
   },
 };
 
-const GROUP_DOT_COLOR: Record<GroupName, string> = {
-  Analítica: 'bg-[#4285F4]',
-  'Talento y Acción': 'bg-[#34A853]',
-  'Dirección e IA': 'bg-[#EA4335]',
+const GROUP_DOT_COLOR: Record<GroupKey, string> = {
+  analytics: 'bg-[#4285F4]',
+  talent: 'bg-[#34A853]',
+  executive: 'bg-[#EA4335]',
 };
 
-const GROUP_ACTIVE_TEXT: Record<GroupName, string> = {
-  Analítica: 'text-[#1A73E8]',
-  'Talento y Acción': 'text-[#1E8E3E]',
-  'Dirección e IA': 'text-[#D93025]',
+const GROUP_ACTIVE_TEXT: Record<GroupKey, string> = {
+  analytics: 'text-[#1A73E8]',
+  talent: 'text-[#1E8E3E]',
+  executive: 'text-[#D93025]',
 };
 
 export const Navigation: React.FC<NavigationProps> = ({ activeTab, onTabChange }) => {
+  const { tr } = useLanguage();
+
+  const groupLabels: Record<GroupKey, string> = {
+    analytics: tr('Analítica', 'Analytics'),
+    talent: tr('Talento y Acción', 'Talent & Action'),
+    executive: tr('Dirección e IA', 'Executive & AI'),
+  };
+
   const tabs: TabItem[] = [
-    // Analítica
-    { id: 'overall', label: 'Panel General', icon: LayoutDashboard, group: 'Analítica', accent: 'blue' },
-    { id: 'tracking', label: 'Seguimiento Actividades', icon: Activity, group: 'Analítica', accent: 'green' },
-    { id: 'adoption', label: 'Adopción y Licencias', icon: UserCheck, group: 'Analítica', accent: 'green' },
-    { id: 'teams', label: 'Equipos y Perfiles', icon: Users, group: 'Analítica', accent: 'blue' },
-    { id: 'benchmarking', label: 'Comparador', icon: Trophy, group: 'Analítica', accent: 'yellow' },
-    { id: 'matrix', label: 'Matriz Habilidades', icon: Grid3X3, group: 'Analítica', accent: 'purple' },
-    { id: 'pulse', label: 'Hábitos y Horarios', icon: Clock, group: 'Analítica', accent: 'green' },
+    // Analytics
+    { id: 'overall', label: tr('Panel General', 'Executive Overview'), icon: LayoutDashboard, group: 'analytics', accent: 'blue' },
+    { id: 'tracking', label: tr('Seguimiento Actividades', 'Activity Tracking'), icon: Activity, group: 'analytics', accent: 'green' },
+    { id: 'adoption', label: tr('Adopción y Licencias', 'Adoption & Licenses'), icon: UserCheck, group: 'analytics', accent: 'green' },
+    { id: 'teams', label: tr('Equipos y Perfiles', 'Teams & Profiles'), icon: Users, group: 'analytics', accent: 'blue' },
+    { id: 'benchmarking', label: tr('Comparador', 'Benchmarking'), icon: Trophy, group: 'analytics', accent: 'yellow' },
+    { id: 'matrix', label: tr('Matriz Habilidades', 'Skill Matrix'), icon: Grid3X3, group: 'analytics', accent: 'purple' },
+    { id: 'pulse', label: tr('Hábitos y Horarios', 'Learning Pulse'), icon: Clock, group: 'analytics', accent: 'green' },
 
-    // Talento y Acción (LXP)
-    { id: 'certifications', label: 'Certificaciones', icon: Award, group: 'Talento y Acción', accent: 'yellow' },
-    { id: 'curriculum', label: 'Rutas con IA', icon: Wand2, group: 'Talento y Acción', accent: 'purple', highlight: true },
-    { id: 'admin', label: 'Admin Google Skills', icon: ShieldCheck, group: 'Talento y Acción', accent: 'blue' },
-    { id: 'talent', label: 'Buscador Talento', icon: SearchCode, group: 'Talento y Acción', accent: 'blue' },
-    { id: 'campaigns', label: 'Campañas Activación', icon: Megaphone, group: 'Talento y Acción', accent: 'red' },
-    { id: 'gamification', label: 'Liga XP y Logros', icon: Crown, group: 'Talento y Acción', accent: 'yellow' },
-    { id: 'catalog', label: 'Catálogo', icon: BookOpen, group: 'Talento y Acción', accent: 'green' },
+    // Talent & Action (LXP)
+    { id: 'certifications', label: tr('Certificaciones', 'Certifications'), icon: Award, group: 'talent', accent: 'yellow' },
+    { id: 'curriculum', label: tr('Rutas con IA', 'AI Learning Paths'), icon: Wand2, group: 'talent', accent: 'purple', highlight: true },
+    { id: 'admin', label: tr('Admin Google Skills', 'Google Skills Admin'), icon: ShieldCheck, group: 'talent', accent: 'blue' },
+    { id: 'talent', label: tr('Buscador Talento', 'Talent Finder'), icon: SearchCode, group: 'talent', accent: 'blue' },
+    { id: 'campaigns', label: tr('Campañas Activación', 'Nudge Campaigns'), icon: Megaphone, group: 'talent', accent: 'red' },
+    { id: 'gamification', label: tr('Liga XP y Logros', 'XP League & Badges'), icon: Crown, group: 'talent', accent: 'yellow' },
+    { id: 'catalog', label: tr('Catálogo', 'Catalog'), icon: BookOpen, group: 'talent', accent: 'green' },
 
-    // Dirección e IA
-    { id: 'finance', label: 'Simulador Financiero', icon: DollarSign, group: 'Dirección e IA', accent: 'green' },
-    { id: 'goals', label: 'OKRs y Reportes', icon: Target, group: 'Dirección e IA', accent: 'blue' },
-    { id: 'api', label: 'API & Gemini Enterprise', icon: Code2, group: 'Dirección e IA', accent: 'blue', highlight: true },
-    { id: 'ai', label: 'Chat Inteligencia', icon: Sparkles, group: 'Dirección e IA', accent: 'purple', highlight: true },
+    // Executive & AI
+    { id: 'finance', label: tr('Simulador Financiero', 'ROI Simulator'), icon: DollarSign, group: 'executive', accent: 'green' },
+    { id: 'goals', label: tr('OKRs y Reportes', 'OKRs & Reports'), icon: Target, group: 'executive', accent: 'blue' },
+    { id: 'api', label: tr('API & Gemini Enterprise', 'API & Gemini Enterprise'), icon: Code2, group: 'executive', accent: 'blue', highlight: true },
+    { id: 'ai', label: tr('Chat Inteligencia', 'Intelligence Chat'), icon: Sparkles, group: 'executive', accent: 'purple', highlight: true },
   ];
 
-  const activeGroup = tabs.find((t) => t.id === activeTab)?.group || 'Analítica';
+  const activeGroup = tabs.find((t) => t.id === activeTab)?.group || 'analytics';
 
   return (
     <div className="border-b border-[#DADCE0] bg-white/90 sticky top-[68px] z-30 backdrop-blur-md">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 space-y-2">
         {/* Category Quick Jump Pills */}
         <div className="flex items-center gap-5 text-[11px] uppercase tracking-wider font-bold">
-          {(['Analítica', 'Talento y Acción', 'Dirección e IA'] as const).map((grp) => {
+          {(['analytics', 'talent', 'executive'] as const).map((grp) => {
             const isGrp = activeGroup === grp;
             const firstTabInGroup = tabs.find((t) => t.group === grp)!;
             return (
@@ -149,7 +158,7 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, onTabChange }
                     isGrp ? 'opacity-100 scale-110' : 'opacity-45'
                   } transition-all`}
                 />
-                <span>{grp}</span>
+                <span>{groupLabels[grp]}</span>
               </button>
             );
           })}
@@ -179,7 +188,7 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, onTabChange }
                 <span>{tab.label}</span>
                 {tab.highlight && (
                   <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-gradient-to-r from-[#E8F0FE] to-[#F3E8FD] text-[#7627BB] border border-[#D7AEFB]">
-                    IA
+                    {tr('IA', 'AI')}
                   </span>
                 )}
               </button>

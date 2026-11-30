@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { GamificationStats } from '../types';
-import { translateLabel } from '../lib/i18n';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   Crown,
   Trophy,
@@ -20,6 +20,9 @@ export const GamificationLeague: React.FC<GamificationLeagueProps> = ({
   isLoading,
   onSelectMember,
 }) => {
+  const { lang, locale, tr, tLabel, tData } = useLanguage();
+  void lang;
+  void tLabel;
   const [copiedCard, setCopiedCard] = useState<string | null>(null);
 
   if (isLoading || !stats) {
@@ -27,7 +30,10 @@ export const GamificationLeague: React.FC<GamificationLeagueProps> = ({
       <div className="flex flex-col items-center justify-center min-h-[450px] space-y-4">
         <div className="w-12 h-12 border-4 border-[#FEF7E0] border-t-[#FBBC04] rounded-full animate-spin" />
         <p className="text-[#5F6368] text-sm font-medium">
-          Calculando puntos XP, insignias y Muro de Honor...
+          {tr(
+            'Calculando puntos XP, insignias y Muro de Honor...',
+            'Calculating XP points, badges, and Hall of Fame...'
+          )}
         </p>
       </div>
     );
@@ -47,16 +53,22 @@ export const GamificationLeague: React.FC<GamificationLeagueProps> = ({
       <div className="google-card p-6 bg-gradient-to-r from-[#FEF7E0]/75 via-white to-[#E8F0FE]/75 border-l-4 border-l-[#FBBC04] flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#B06000] bg-[#FEF7E0] px-2.5 py-0.5 rounded-full border border-[#FEEFC3]">
-            {stats.sprintPeriod} • Gamificación Corporativa
+            {tData(stats.sprintPeriod)} • {tr('Gamificación Corporativa', 'Enterprise Gamification')}
           </span>
           <h2 className="text-xl font-bold text-[#202124] mt-2 flex items-center gap-2">
             <Crown className="w-5 h-5 text-[#F9AB00]" />
-            {stats.sprintName} — Liga de Puntos XP y Muro de Honor
+            {tData(stats.sprintName)} —{' '}
+            {tr('Liga de Puntos XP y Muro de Honor', 'XP League & Hall of Fame')}
           </h2>
           <p className="text-xs text-[#3C4043] mt-1">
-            Reglas oficiales: Laboratorio aprobado = <strong>+150 XP</strong> • Curso ={' '}
-            <strong>+100 XP</strong> • Calificación perfecta (100%) = <strong>+50 XP bono</strong> •
-            Hora invertida = <strong>+25 XP</strong>.
+            {tr(
+              'Reglas oficiales: Laboratorio aprobado =',
+              'Official scoring: Passed hands-on lab ='
+            )}{' '}
+            <strong>+150 XP</strong> • {tr('Curso =', 'Course =')} <strong>+100 XP</strong> •{' '}
+            {tr('Calificación perfecta (100%) =', 'Perfect score (100%) =')}{' '}
+            <strong>{tr('+50 XP bono', '+50 XP bonus')}</strong> •{' '}
+            {tr('Hora invertida =', 'Hour invested =')} <strong>+25 XP</strong>.
           </p>
         </div>
       </div>
@@ -69,26 +81,26 @@ export const GamificationLeague: React.FC<GamificationLeagueProps> = ({
             <div>
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#FEF7E0] text-[#B06000] border border-[#FDD663]">
-                  🏆 Estudiante del Mes
+                  {tr('🏆 Estudiante del Mes', '🏆 Learner of the Month')}
                 </span>
                 <span className="text-lg font-mono font-extrabold text-[#E37400]">
-                  {hallOfFame.learnerOfTheMonth.points} XP
+                  {hallOfFame.learnerOfTheMonth.points.toLocaleString(locale)} XP
                 </span>
               </div>
               <h3 className="text-lg font-bold text-[#202124] mt-3">
                 {hallOfFame.learnerOfTheMonth.name}
               </h3>
               <p className="text-xs text-[#5F6368]">
-                {translateLabel(hallOfFame.learnerOfTheMonth.team)} •{' '}
-                {hallOfFame.learnerOfTheMonth.hours} hrs acumuladas
+                {tData(hallOfFame.learnerOfTheMonth.team)} • {hallOfFame.learnerOfTheMonth.hours}{' '}
+                {tr('hrs acumuladas', 'hrs logged')}
               </p>
               <div className="flex flex-wrap gap-1.5 mt-3">
-                {hallOfFame.learnerOfTheMonth.badges.map((b) => (
+                {hallOfFame.learnerOfTheMonth.badges.map((badge) => (
                   <span
-                    key={b}
+                    key={badge}
                     className="text-[10px] px-2.5 py-0.5 rounded-full bg-white border border-[#DADCE0] text-[#3C4043] font-medium"
                   >
-                    {b}
+                    {tData(badge)}
                   </span>
                 ))}
               </div>
@@ -98,9 +110,26 @@ export const GamificationLeague: React.FC<GamificationLeagueProps> = ({
               onClick={() =>
                 copyRecognition(
                   'mvp',
-                  `🏆 ¡Reconocimiento Google Skills!\nFelicitamos a *${hallOfFame.learnerOfTheMonth!.name}* (${translateLabel(
-                    hallOfFame.learnerOfTheMonth!.team
-                  )}) por liderar la Liga Google Skills con *${hallOfFame.learnerOfTheMonth!.points} XP* y *${hallOfFame.learnerOfTheMonth!.hours} horas* de aprendizaje práctico. ¡Gracias por inspirar al equipo! 🚀`
+                  tr(
+                    `🏆 ¡Reconocimiento Google Skills!\nFelicitamos a *${
+                      hallOfFame.learnerOfTheMonth!.name
+                    }* (${tData(
+                      hallOfFame.learnerOfTheMonth!.team
+                    )}) por liderar la Liga Google Skills con *${hallOfFame.learnerOfTheMonth!.points.toLocaleString(
+                      locale
+                    )} XP* y *${
+                      hallOfFame.learnerOfTheMonth!.hours
+                    } horas* de aprendizaje práctico. ¡Gracias por inspirar al equipo! 🚀`,
+                    `🏆 Google Skills Recognition!\nCongratulations to *${
+                      hallOfFame.learnerOfTheMonth!.name
+                    }* (${tData(
+                      hallOfFame.learnerOfTheMonth!.team
+                    )}) for leading the Google Skills League with *${hallOfFame.learnerOfTheMonth!.points.toLocaleString(
+                      locale
+                    )} XP* and *${
+                      hallOfFame.learnerOfTheMonth!.hours
+                    } hours* of hands-on learning. Thank you for inspiring the team! 🚀`
+                  )
                 )
               }
               className="w-full flex items-center justify-center gap-1.5 py-2 rounded-full bg-[#F9AB00] hover:bg-[#E37400] text-white text-xs font-semibold transition-colors shadow-2xs cursor-pointer"
@@ -112,8 +141,8 @@ export const GamificationLeague: React.FC<GamificationLeagueProps> = ({
               )}
               <span>
                 {copiedCard === 'mvp'
-                  ? 'Felicitación Copiada'
-                  : 'Copiar Tarjeta de Reconocimiento'}
+                  ? tr('Felicitación Copiada', 'Kudos Copied')
+                  : tr('Copiar Tarjeta de Reconocimiento', 'Copy Recognition Card')}
               </span>
             </button>
           </div>
@@ -125,18 +154,23 @@ export const GamificationLeague: React.FC<GamificationLeagueProps> = ({
             <div>
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#E8F0FE] text-[#1967D2] border border-[#AECBFA]">
-                  🚀 Escuadrón Líder
+                  {tr('🚀 Escuadrón Líder', '🚀 Leading Squad')}
                 </span>
                 <span className="text-lg font-mono font-extrabold text-[#1A73E8]">
-                  {hallOfFame.fastestTeam.points} XP
+                  {hallOfFame.fastestTeam.points.toLocaleString(locale)} XP
                 </span>
               </div>
               <h3 className="text-lg font-bold text-[#202124] mt-3">
-                {hallOfFame.fastestTeam.team_name}
+                {tData(hallOfFame.fastestTeam.team_name)}
               </h3>
               <p className="text-xs text-[#5F6368] mt-1">
-                Promedio de <strong>{hallOfFame.fastestTeam.avgPointsPerMember} XP</strong> por integrante con{' '}
-                {hallOfFame.fastestTeam.activeMembers} jugadores activos.
+                {tr('Promedio de', 'Averaging')}{' '}
+                <strong>
+                  {hallOfFame.fastestTeam.avgPointsPerMember.toLocaleString(locale)} XP
+                </strong>{' '}
+                {tr('por integrante con', 'per member across')}{' '}
+                {hallOfFame.fastestTeam.activeMembers}{' '}
+                {tr('jugadores activos.', 'active learners.')}
               </p>
             </div>
 
@@ -144,7 +178,18 @@ export const GamificationLeague: React.FC<GamificationLeagueProps> = ({
               onClick={() =>
                 copyRecognition(
                   'team',
-                  `🚀 ¡Escuadrón Líder de la Semana!\nEl equipo *${hallOfFame.fastestTeam!.team_name}* encabeza la Liga Google Skills acumulando *${hallOfFame.fastestTeam!.points} XP*. ¡Excelente ritmo de transformación digital!`
+                  tr(
+                    `🚀 ¡Escuadrón Líder de la Semana!\nEl equipo *${tData(
+                      hallOfFame.fastestTeam!.team_name
+                    )}* encabeza la Liga Google Skills acumulando *${hallOfFame.fastestTeam!.points.toLocaleString(
+                      locale
+                    )} XP*. ¡Excelente ritmo de transformación digital!`,
+                    `🚀 Leading Squad of the Week!\nTeam *${tData(
+                      hallOfFame.fastestTeam!.team_name
+                    )}* tops the Google Skills League with *${hallOfFame.fastestTeam!.points.toLocaleString(
+                      locale
+                    )} XP*. Outstanding cloud transformation momentum!`
+                  )
                 )
               }
               className="w-full flex items-center justify-center gap-1.5 py-2 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] text-white text-xs font-semibold transition-colors shadow-2xs cursor-pointer"
@@ -155,7 +200,9 @@ export const GamificationLeague: React.FC<GamificationLeagueProps> = ({
                 <Copy className="w-3.5 h-3.5" />
               )}
               <span>
-                {copiedCard === 'team' ? 'Reconocimiento Copiado' : 'Compartir Logro de Equipo'}
+                {copiedCard === 'team'
+                  ? tr('Reconocimiento Copiado', 'Recognition Copied')
+                  : tr('Compartir Logro de Equipo', 'Share Team Milestone')}
               </span>
             </button>
           </div>
@@ -167,18 +214,20 @@ export const GamificationLeague: React.FC<GamificationLeagueProps> = ({
             <div>
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#E6F4EA] text-[#137333] border border-[#A8DAB5]">
-                  ⚡ Maestro de Laboratorios
+                  {tr('⚡ Maestro de Laboratorios', '⚡ Hands-On Lab Master')}
                 </span>
                 <span className="text-lg font-mono font-extrabold text-[#1E8E3E]">
-                  {hallOfFame.labMaster.labsPassed} Labs
+                  {hallOfFame.labMaster.labsPassed} {tr('Labs', 'Labs')}
                 </span>
               </div>
               <h3 className="text-lg font-bold text-[#202124] mt-3">
                 {hallOfFame.labMaster.name}
               </h3>
               <p className="text-xs text-[#5F6368] mt-1">
-                {translateLabel(hallOfFame.labMaster.team)} • Precisión técnica promedio de{' '}
-                <strong>{hallOfFame.labMaster.avgScore}%</strong> en entornos reales de consola GCP.
+                {tData(hallOfFame.labMaster.team)} •{' '}
+                {tr('Precisión técnica promedio de', 'Average technical accuracy of')}{' '}
+                <strong>{hallOfFame.labMaster.avgScore}%</strong>{' '}
+                {tr('en entornos reales de consola GCP.', 'across live GCP console environments.')}
               </p>
             </div>
 
@@ -186,7 +235,22 @@ export const GamificationLeague: React.FC<GamificationLeagueProps> = ({
               onClick={() =>
                 copyRecognition(
                   'lab',
-                  `⚡ ¡Maestro de Laboratorios Cloud!\nReconocemos a *${hallOfFame.labMaster!.name}* por aprobar *${hallOfFame.labMaster!.labsPassed} laboratorios prácticos* con un promedio sobresaliente de *${hallOfFame.labMaster!.avgScore}%*.`
+                  tr(
+                    `⚡ ¡Maestro de Laboratorios Cloud!\nReconocemos a *${
+                      hallOfFame.labMaster!.name
+                    }* por aprobar *${
+                      hallOfFame.labMaster!.labsPassed
+                    } laboratorios prácticos* con un promedio sobresaliente de *${
+                      hallOfFame.labMaster!.avgScore
+                    }%*.`,
+                    `⚡ Cloud Hands-On Lab Master!\nRecognizing *${
+                      hallOfFame.labMaster!.name
+                    }* for passing *${
+                      hallOfFame.labMaster!.labsPassed
+                    } hands-on labs* with an outstanding *${
+                      hallOfFame.labMaster!.avgScore
+                    }%* average score.`
+                  )
                 )
               }
               className="w-full flex items-center justify-center gap-1.5 py-2 rounded-full bg-[#1E8E3E] hover:bg-[#137333] text-white text-xs font-semibold transition-colors shadow-2xs cursor-pointer"
@@ -197,7 +261,9 @@ export const GamificationLeague: React.FC<GamificationLeagueProps> = ({
                 <Copy className="w-3.5 h-3.5" />
               )}
               <span>
-                {copiedCard === 'lab' ? 'Felicitación Copiada' : 'Copiar Mención Especial'}
+                {copiedCard === 'lab'
+                  ? tr('Felicitación Copiada', 'Kudos Copied')
+                  : tr('Copiar Mención Especial', 'Copy Special Mention')}
               </span>
             </button>
           </div>
@@ -211,7 +277,10 @@ export const GamificationLeague: React.FC<GamificationLeagueProps> = ({
           <div className="p-6 border-b border-[#E8EAED]">
             <h3 className="text-base font-bold text-[#202124] flex items-center gap-2">
               <Zap className="w-4 h-4 text-[#F9AB00]" />
-              Tabla General de Jugadores (Puntos XP e Insignias)
+              {tr(
+                'Tabla General de Jugadores (Puntos XP e Insignias)',
+                'Individual XP Leaderboard & Unlocked Badges'
+              )}
             </h3>
           </div>
 
@@ -219,11 +288,13 @@ export const GamificationLeague: React.FC<GamificationLeagueProps> = ({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-[#E8EAED] bg-[#F8FAFD] text-[10px] font-semibold text-[#5F6368] uppercase tracking-wider">
-                  <th className="py-3 px-4">Pos</th>
-                  <th className="py-3 px-4">Participante</th>
-                  <th className="py-3 px-4 text-center">Labs / Cursos</th>
-                  <th className="py-3 px-4">Insignias Desbloqueadas</th>
-                  <th className="py-3 px-4 text-right">Puntos XP</th>
+                  <th className="py-3 px-4">{tr('Pos', 'Rank')}</th>
+                  <th className="py-3 px-4">{tr('Participante', 'Participant')}</th>
+                  <th className="py-3 px-4 text-center">{tr('Labs / Cursos', 'Labs / Courses')}</th>
+                  <th className="py-3 px-4">
+                    {tr('Insignias Desbloqueadas', 'Unlocked Badges')}
+                  </th>
+                  <th className="py-3 px-4 text-right">{tr('Puntos XP', 'XP Points')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E8EAED] text-xs">
@@ -244,7 +315,7 @@ export const GamificationLeague: React.FC<GamificationLeagueProps> = ({
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="font-semibold text-[#202124]">{p.name}</div>
-                      <div className="text-[10px] text-[#5F6368]">{translateLabel(p.team)}</div>
+                      <div className="text-[10px] text-[#5F6368]">{tData(p.team)}</div>
                     </td>
                     <td className="py-3.5 px-4 text-center font-mono text-[#3C4043]">
                       <span className="text-[#137333] font-bold">{p.labsPassed}L</span> /{' '}
@@ -252,18 +323,18 @@ export const GamificationLeague: React.FC<GamificationLeagueProps> = ({
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="flex flex-wrap gap-1">
-                        {p.badges.map((b) => (
+                        {p.badges.map((badge) => (
                           <span
-                            key={b}
+                            key={badge}
                             className="text-[10px] px-2 py-0.5 rounded-full bg-[#F8FAFD] border border-[#DADCE0] text-[#3C4043] font-medium"
                           >
-                            {b}
+                            {tData(badge)}
                           </span>
                         ))}
                       </div>
                     </td>
                     <td className="py-3.5 px-4 text-right font-mono font-bold text-[#E37400]">
-                      {p.points.toLocaleString()} XP
+                      {p.points.toLocaleString(locale)} XP
                     </td>
                   </tr>
                 ))}
@@ -276,10 +347,13 @@ export const GamificationLeague: React.FC<GamificationLeagueProps> = ({
         <div className="google-card p-6 space-y-4">
           <h3 className="text-base font-bold text-[#202124] flex items-center gap-2">
             <Trophy className="w-4 h-4 text-[#1A73E8]" />
-            Copa por Equipos
+            {tr('Copa por Equipos', 'Team Cup Standings')}
           </h3>
           <p className="text-xs text-[#5F6368]">
-            Clasificación acumulada de puntos XP entre las gerencias registradas
+            {tr(
+              'Clasificación acumulada de puntos XP entre las gerencias registradas',
+              'Cumulative XP standings across registered business units and teams'
+            )}
           </p>
 
           <div className="space-y-2.5 max-h-[450px] overflow-y-auto pr-1">
@@ -297,14 +371,16 @@ export const GamificationLeague: React.FC<GamificationLeagueProps> = ({
                       : t.rank === 3
                       ? '🥉 '
                       : `#${t.rank} `}
-                    {t.team_name}
+                    {tData(t.team_name)}
                   </div>
                   <span className="text-[10px] text-[#5F6368]">
-                    {t.avgPointsPerMember} XP/persona • {t.badgesCount} insignias
+                    {t.avgPointsPerMember.toLocaleString(locale)}{' '}
+                    {tr('XP/persona', 'XP/member')} • {t.badgesCount}{' '}
+                    {tr('insignias', 'badges')}
                   </span>
                 </div>
                 <span className="text-xs font-mono font-bold text-[#1A73E8] shrink-0">
-                  {t.totalPoints.toLocaleString()} XP
+                  {t.totalPoints.toLocaleString(locale)} XP
                 </span>
               </div>
             ))}

@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface ManualDocument {
   id: string;
@@ -32,6 +33,7 @@ export const HelpCenterModal: React.FC<HelpCenterModalProps> = ({
   onClose,
   initialDocId,
 }) => {
+  const { lang, tr } = useLanguage();
   const [manuals, setManuals] = useState<ManualDocument[]>([]);
   const [selectedId, setSelectedId] = useState<string>(initialDocId || 'user-guide');
   const [searchTerm, setSearchTerm] = useState('');
@@ -46,7 +48,7 @@ export const HelpCenterModal: React.FC<HelpCenterModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setLoading(true);
-    fetch('/api/manuals')
+    fetch(`/api/manuals?lang=${lang}`)
       .then((r) => r.json())
       .then((res) => {
         if (res.ok && Array.isArray(res.manuals)) {
@@ -59,9 +61,9 @@ export const HelpCenterModal: React.FC<HelpCenterModalProps> = ({
           }
         }
       })
-      .catch((err) => console.error('Error cargando manuales:', err))
+      .catch((err) => console.error('Error loading manuals:', err))
       .finally(() => setLoading(false));
-  }, [isOpen, initialDocId]);
+  }, [isOpen, initialDocId, lang]);
 
   if (!isOpen) return null;
 
@@ -75,7 +77,10 @@ export const HelpCenterModal: React.FC<HelpCenterModalProps> = ({
     const matched = sections.filter((s) => s.toLowerCase().includes(q));
     return matched.length > 0
       ? matched.join('\n\n---\n\n')
-      : `> No se encontraron secciones con **"${searchTerm}"** en este manual. Prueba seleccionando otro documento en la columna izquierda.`;
+      : tr(
+          `> No se encontraron secciones con **"${searchTerm}"** en este manual. Prueba seleccionando otro documento en la columna izquierda.`,
+          `> No sections matching **"${searchTerm}"** were found in this manual. Try selecting another document in the left sidebar.`
+        );
   })();
 
   const handleDownload = (doc: ManualDocument) => {
@@ -118,10 +123,16 @@ export const HelpCenterModal: React.FC<HelpCenterModalProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold text-[#202124]">
-                Centro de Documentación y Manuales Oficiales
+                {tr(
+                  'Centro de Documentación y Manuales Oficiales',
+                  'Official Documentation & Manuals Center'
+                )}
               </h3>
               <p className="text-xs text-[#5F6368]">
-                Guías de uso ejecutivo, operación en Cloud Run, diccionario BigQuery y despliegue con Terraform
+                {tr(
+                  'Guías de uso ejecutivo, operación en Cloud Run, diccionario BigQuery, Terraform y Gemini Enterprise',
+                  'Executive user guides, Cloud Run operations, BigQuery dictionary, Terraform & Gemini Enterprise'
+                )}
               </p>
             </div>
           </div>
@@ -133,7 +144,7 @@ export const HelpCenterModal: React.FC<HelpCenterModalProps> = ({
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Filtrar tema en manual..."
+                placeholder={tr('Filtrar tema en manual...', 'Filter topic in manual...')}
                 className="pl-8 pr-3 py-1.5 rounded-full bg-white border border-[#DADCE0] text-xs text-[#202124] placeholder-[#9AA0A6] focus:outline-none focus:border-[#1A73E8] w-48 sm:w-60"
               />
             </div>
@@ -142,10 +153,13 @@ export const HelpCenterModal: React.FC<HelpCenterModalProps> = ({
               <button
                 onClick={() => handleDownload(activeDoc)}
                 className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full bg-white hover:bg-[#F1F3F4] text-[#1A73E8] border border-[#D2E3FC] text-xs font-semibold transition-colors cursor-pointer"
-                title="Descargar manual en formato Markdown (.md)"
+                title={tr(
+                  'Descargar manual en formato Markdown (.md)',
+                  'Download manual in Markdown (.md) format'
+                )}
               >
                 <Download className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Descargar .md</span>
+                <span className="hidden sm:inline">{tr('Descargar .md', 'Download .md')}</span>
               </button>
             )}
 
@@ -206,7 +220,7 @@ export const HelpCenterModal: React.FC<HelpCenterModalProps> = ({
           <div className="flex-1 overflow-y-auto p-6 sm:p-8 bg-white">
             {loading ? (
               <div className="text-xs text-[#5F6368] py-12 text-center">
-                Cargando biblioteca de manuales...
+                {tr('Cargando biblioteca de manuales...', 'Loading manuals library...')}
               </div>
             ) : activeDoc ? (
               <div className="max-w-4xl mx-auto text-xs sm:text-[13px]">
@@ -214,7 +228,10 @@ export const HelpCenterModal: React.FC<HelpCenterModalProps> = ({
               </div>
             ) : (
               <div className="text-xs text-[#5F6368] py-12 text-center">
-                No se encontraron documentos de ayuda disponibles.
+                {tr(
+                  'No se encontraron documentos de ayuda disponibles.',
+                  'No help documents available.'
+                )}
               </div>
             )}
           </div>

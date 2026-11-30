@@ -1,6 +1,7 @@
 import { storage } from './storage';
 import { geminiAgent } from './gemini-agent';
 import { SkillsApiClient } from './skills-client';
+import { AppLanguage, normalizeLanguage } from './i18n';
 import { ApiKeyScope } from '../types';
 
 export interface AgentToolDefinition {
@@ -486,21 +487,23 @@ export async function executeAgentTool(
     case 'ask_skills_intelligence_advisor': {
       const question = String(args.question || args.query || '').trim();
       if (!question) {
-        throw new Error('El parámetro "question" es obligatorio.');
+        throw new Error('Parameter "question" is required.');
       }
-      return geminiAgent.query(question);
+      const lang = normalizeLanguage(args.lang, 'es');
+      return geminiAgent.query(question, undefined, lang);
     }
 
     case 'generate_ai_learning_path': {
       const targetRole = String(args.targetRole || '').trim();
       if (!targetRole) {
-        throw new Error('El parámetro "targetRole" es obligatorio.');
+        throw new Error('Parameter "targetRole" is required.');
       }
       const plan = await geminiAgent.generateCurriculumPlan({
         teamSlug: String(args.teamSlug || 'org-all').trim(),
         targetRole,
         weeksCount: Math.min(12, Math.max(1, Number(args.weeksCount) || 4)),
         hoursPerWeek: Math.min(20, Math.max(1, Number(args.hoursPerWeek) || 3)),
+        lang: normalizeLanguage(args.lang, 'es'),
       });
       return { created: true, plan };
     }
@@ -650,14 +653,81 @@ export async function executeAgentTool(
   }
 }
 
+const TOOL_EN_META: Record<string, { summary: string; description: string }> = {
+  get_organization_kpis: {
+    summary: 'Get executive KPIs for adoption, license ROI, skill gaps, and OKRs',
+    description:
+      'Returns the consolidated executive snapshot of the organization in Google Skills: learning hours, pass rate, contracted vs. active/unused seats, critical skill gaps, and quarterly OKR progress.',
+  },
+  list_teams_and_benchmarks: {
+    summary: 'List team and cohort performance, hours, and efficiency benchmarks',
+    description:
+      'Lists all registered teams and cohorts with member counts, adoption rates, average hours per learner, composite efficiency score (0-100), and top cloud domains.',
+  },
+  search_cloud_talent_and_vouchers: {
+    summary: 'Search verified internal experts (Cloud Champions) and exam voucher candidates',
+    description:
+      'Finds verified specialists by technology (e.g. BigQuery, Vertex AI, Kubernetes, Security) along with prioritized candidates ready for official Google Cloud certification sponsorship.',
+  },
+  get_member_learning_profile: {
+    summary: 'Get an individual learner transcript and AI certification readiness profile',
+    description:
+      'Retrieves a learner training transcript by corporate email, including total hours, passed activities, primary domains, and AI certification readiness assessment.',
+  },
+  get_curriculum_cohort_compliance: {
+    summary: 'Measure automated learning path compliance and cohort completion progress',
+    description:
+      'Cross-references AI learning path modules against real completed activities in Google Skills, returning overall, weekly, per-module, and per-learner completion percentages.',
+  },
+  query_learning_activities: {
+    summary: 'Query filtered recent learning activities with direct Google Skills deep-links',
+    description:
+      'Filters labs, courses, and paths by keyword, team, status (passed, in_progress, failed), or domain, returning segment KPIs and direct deep-links to Google Skills.',
+  },
+  ask_skills_intelligence_advisor: {
+    summary: 'Ask an open strategic question to the Gemini Cloud Talent Advisor',
+    description:
+      'Sends a natural-language analytical or executive question to the internal advisor engine grounded in live organization metrics and catalog.',
+  },
+  generate_ai_learning_path: {
+    summary: 'Design and save a new weekly AI Learning Path from the official catalog',
+    description:
+      'Builds a structured week-by-week curriculum plan using real courses and hands-on labs from the Google Skills catalog with ready-to-launch deep-links.',
+  },
+  deploy_cohort_to_google_skills: {
+    summary: 'Push a learning path or cohort to Google Skills, enroll emails, and bulk-assign licenses',
+    description:
+      'Creates or updates a team/cohort in Google Skills API v2 (injecting summary and deep-links into its description), invites learners, and activates their licenses in bulk.',
+  },
+  manage_team_licenses_bulk: {
+    summary: 'Bulk-assign or revoke Google Skills licenses for team members',
+    description:
+      'Executes bulk license assignment (assign) or reclamation (remove) in Google Skills across a list of corporate emails within a team.',
+  },
+};
+
+export function getLocalizedToolsCatalog(lang: AppLanguage = 'es'): AgentToolDefinition[] {
+  if (lang !== 'en') return AGENT_TOOLS_CATALOG;
+  return AGENT_TOOLS_CATALOG.map((t) => ({
+    ...t,
+    summary: TOOL_EN_META[t.name]?.summary || t.summary,
+    description: TOOL_EN_META[t.name]?.description || t.description,
+  }));
+}
+
 /**
  * Generates a dynamic OpenAPI 3.0.3 specification ready to import as an OpenAPI Tool
  * in Google Cloud Gemini Enterprise or Vertex AI Agent Builder.
  */
-export function buildOpenApiSpec(baseUrl: string): Record<string, any> {
+export function buildOpenApiSpec(
+  baseUrl: string,
+  lang: AppLanguage = 'es'
+): Record<string, any> {
+  const isEn = lang === 'en';
   const paths: Record<string, any> = {};
+  const catalog = getLocalizedToolsCatalog(lang);
 
-  for (const tool of AGENT_TOOLS_CATALOG) {
+  for (const tool of catalog) {
     const methodLower = tool.method.toLowerCase();
     const pathKey = tool.restPath;
     if (!paths[pathKey]) paths[pathKey] = {};
@@ -695,13 +765,15 @@ export function buildOpenApiSpec(baseUrl: string): Record<string, any> {
     paths[pathKey][methodLower] = {
       operationId: tool.name,
       summary: tool.summary,
-      description: `${tool.description} (Scope requerido: ${tool.requiredScope})`,
+      description: `${tool.description} (${isEn ? 'Required scope' : 'Scope requerido'}: ${tool.requiredScope})`,
       tags: [tool.requiredScope === 'skills:write' ? 'SkillsAdminWrite' : 'SkillsAnalyticsRead'],
       ...(parameters.length > 0 ? { parameters } : {}),
       ...(requestBody ? { requestBody } : {}),
       responses: {
         '200': {
-          description: 'Respuesta estructurada para el agente de Gemini Enterprise',
+          description: isEn
+            ? 'Structured response optimized for Gemini Enterprise agents'
+            : 'Respuesta estructurada para el agente de Gemini Enterprise',
           content: {
             'application/json': {
               schema: {
@@ -715,8 +787,12 @@ export function buildOpenApiSpec(baseUrl: string): Record<string, any> {
             },
           },
         },
-        '401': { description: 'API Key faltante o inválida' },
-        '403': { description: 'La API Key no cuenta con el scope requerido para esta acción' },
+        '401': { description: isEn ? 'Missing or invalid API Key' : 'API Key faltante o inválida' },
+        '403': {
+          description: isEn
+            ? 'API Key lacks the required scope for this operation'
+            : 'La API Key no cuenta con el scope requerido para esta acción',
+        },
       },
     };
   }
@@ -725,14 +801,17 @@ export function buildOpenApiSpec(baseUrl: string): Record<string, any> {
     openapi: '3.0.3',
     info: {
       title: 'Google Skills for Organizations — Gemini Enterprise Agent API',
-      version: '1.3.0',
-      description:
-        'API empresarial optimizada para agentes de Google Cloud Gemini Enterprise, Vertex AI Agent Builder y Google ADK. Permite consultar analítica en milisegundos (ROI de licencias, brechas de habilidades, Champions Cloud, seguimiento de actividades y cumplimiento de cohortes) y ejecutar acciones administrativas hacia Google Skills API v2.',
+      version: '1.4.0',
+      description: isEn
+        ? 'Enterprise API optimized for Google Cloud Gemini Enterprise, Vertex AI Agent Builder, and Google ADK agents. Delivers sub-millisecond analytics (license ROI, skill gaps, Cloud Champions, activity tracking, and cohort compliance) plus live administrative actions against Google Skills API v2.'
+        : 'API empresarial optimizada para agentes de Google Cloud Gemini Enterprise, Vertex AI Agent Builder y Google ADK. Permite consultar analítica en milisegundos (ROI de licencias, brechas de habilidades, Champions Cloud, seguimiento de actividades y cumplimiento de cohortes) y ejecutar acciones administrativas hacia Google Skills API v2.',
     },
     servers: [
       {
         url: baseUrl,
-        description: 'Instancia activa de SkillsBoost LXP Intelligence Suite',
+        description: isEn
+          ? 'Active SkillsBoost LXP Intelligence Suite instance'
+          : 'Instancia activa de SkillsBoost LXP Intelligence Suite',
       },
     ],
     security: [{ BearerApiKey: [] }],
@@ -742,8 +821,9 @@ export function buildOpenApiSpec(baseUrl: string): Record<string, any> {
           type: 'http',
           scheme: 'bearer',
           bearerFormat: 'API_KEY',
-          description:
-            'Ingresa una llave generada en la pestaña "API & Gemini Enterprise" (prefijo sbk_...) o el valor configurado en AGENT_API_KEY.',
+          description: isEn
+            ? 'Provide a key generated in the "API & Gemini Enterprise" tab (sbk_... prefix) or the configured AGENT_API_KEY.'
+            : 'Ingresa una llave generada en la pestaña "API & Gemini Enterprise" (prefijo sbk_...) o el valor configurado en AGENT_API_KEY.',
         },
       },
     },
@@ -754,13 +834,18 @@ export function buildOpenApiSpec(baseUrl: string): Record<string, any> {
 /**
  * Generates the Agent-to-Agent (A2A) discovery card (/.well-known/agent.json)
  */
-export function buildA2AAgentCard(baseUrl: string): Record<string, any> {
+export function buildA2AAgentCard(
+  baseUrl: string,
+  lang: AppLanguage = 'es'
+): Record<string, any> {
+  const isEn = lang === 'en';
   return {
     name: 'Google Skills LXP & Cloud Talent Intelligence Agent',
-    description:
-      'Agente especialista en adopción de licencias Google Skills, detección de brechas técnicas, elegibilidad de certificaciones Google Cloud, diseño de rutas curriculares con IA y administración de cohortes.',
+    description: isEn
+      ? 'Specialist agent for Google Skills license adoption & ROI, technical skill gap detection, Google Cloud certification readiness, AI curriculum design, and cohort provisioning.'
+      : 'Agente especialista en adopción de licencias Google Skills, detección de brechas técnicas, elegibilidad de certificaciones Google Cloud, diseño de rutas curriculares con IA y administración de cohortes.',
     url: `${baseUrl}/api/v1/a2a`,
-    version: '1.3.0',
+    version: '1.4.0',
     protocolVersion: '0.2.1',
     capabilities: {
       streaming: false,
@@ -775,32 +860,47 @@ export function buildA2AAgentCard(baseUrl: string): Record<string, any> {
     skills: [
       {
         id: 'license-roi-and-adoption',
-        name: 'Diagnóstico de Adopción y ROI de Licencias',
-        description:
-          'Audita asientos activos, inactivos y en riesgo (>30 días) y recomienda reasignaciones.',
+        name: isEn
+          ? 'License Adoption & ROI Diagnostics'
+          : 'Diagnóstico de Adopción y ROI de Licencias',
+        description: isEn
+          ? 'Audits active, unused, and at-risk seats (>30 days inactive) and recommends license reclamation.'
+          : 'Audita asientos activos, inactivos y en riesgo (>30 días) y recomienda reasignaciones.',
         tags: ['licenses', 'roi', 'adoption', 'skills'],
         examples: [
-          '¿Cuántas licencias tenemos sin uso este año y qué equipos tienen menor adopción?',
+          isEn
+            ? 'How many unused licenses do we have this year and which teams have the lowest adoption?'
+            : '¿Cuántas licencias tenemos sin uso este año y qué equipos tienen menor adopción?',
         ],
       },
       {
         id: 'talent-and-certification-readiness',
-        name: 'Buscador de Cloud Champions y Candidatos a Certificación',
-        description:
-          'Identifica expertos internos verificados por tecnología y candidatos listos para voucher.',
+        name: isEn
+          ? 'Cloud Champions Finder & Certification Readiness'
+          : 'Buscador de Cloud Champions y Candidatos a Certificación',
+        description: isEn
+          ? 'Identifies verified internal specialists by cloud technology and voucher-ready certification candidates.'
+          : 'Identifica expertos internos verificados por tecnología y candidatos listos para voucher.',
         tags: ['certifications', 'talent', 'champions', 'bigquery', 'vertex-ai'],
         examples: [
-          '¿Quiénes están listos para presentar examen de certificación de Data Engineer?',
+          isEn
+            ? 'Who is ready to sit for the Professional Data Engineer certification exam?'
+            : '¿Quiénes están listos para presentar examen de certificación de Data Engineer?',
         ],
       },
       {
         id: 'cohort-curriculum-and-compliance',
-        name: 'Diseño de Rutas IA, Empuje de Cohortes y Seguimiento',
-        description:
-          'Diseña rutas semanales con deep-links, crea cohortes en Google Skills y mide el % de avance.',
+        name: isEn
+          ? 'AI Curriculum Design, Cohort Push & Compliance Tracking'
+          : 'Diseño de Rutas IA, Empuje de Cohortes y Seguimiento',
+        description: isEn
+          ? 'Designs weekly learning paths with deep-links, provisions cohorts in Google Skills, and tracks completion %.'
+          : 'Diseña rutas semanales con deep-links, crea cohortes en Google Skills y mide el % de avance.',
         tags: ['curriculum', 'cohorts', 'compliance', 'deep-links'],
         examples: [
-          '¿Cuál es el porcentaje de avance de nuestras rutas curriculares activas?',
+          isEn
+            ? 'What is the completion percentage across our active learning paths?'
+            : '¿Cuál es el porcentaje de avance de nuestras rutas curriculares activas?',
         ],
       },
     ],
@@ -813,8 +913,11 @@ export function buildA2AAgentCard(baseUrl: string): Record<string, any> {
 export async function handleMcpJsonRpc(
   payload: any,
   grantedScopes: ApiKeyScope[],
-  baseUrl: string
+  baseUrl: string,
+  lang: AppLanguage = 'es'
 ): Promise<{ status: number; body?: any }> {
+  const isEn = lang === 'en';
+  const localizedCatalog = getLocalizedToolsCatalog(lang);
   const processSingle = async (rpc: any) => {
     const id = rpc?.id ?? null;
     const method = String(rpc?.method || '');
@@ -824,7 +927,10 @@ export async function handleMcpJsonRpc(
       return {
         jsonrpc: '2.0',
         id,
-        error: { code: -32600, message: 'Solicitud JSON-RPC 2.0 inválida.' },
+        error: {
+          code: -32600,
+          message: isEn ? 'Invalid JSON-RPC 2.0 request.' : 'Solicitud JSON-RPC 2.0 inválida.',
+        },
       };
     }
 
@@ -842,7 +948,7 @@ export async function handleMcpJsonRpc(
             protocolVersion: params.protocolVersion || '2025-03-26',
             serverInfo: {
               name: 'skillsboost-lxp-mcp-server',
-              version: '1.3.0',
+              version: '1.4.0',
             },
             capabilities: {
               tools: { listChanged: false },
@@ -857,13 +963,13 @@ export async function handleMcpJsonRpc(
       }
 
       if (method === 'tools/list') {
-        const visibleTools = AGENT_TOOLS_CATALOG.filter((t) =>
-          grantedScopes.includes(t.requiredScope)
-        ).map((t) => ({
-          name: t.name,
-          description: `[${t.requiredScope}] ${t.description}`,
-          inputSchema: t.inputSchema,
-        }));
+        const visibleTools = localizedCatalog
+          .filter((t) => grantedScopes.includes(t.requiredScope))
+          .map((t) => ({
+            name: t.name,
+            description: `[${t.requiredScope}] ${t.description}`,
+            inputSchema: t.inputSchema,
+          }));
         return {
           jsonrpc: '2.0',
           id,

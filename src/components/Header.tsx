@@ -1,7 +1,17 @@
 import React from 'react';
 import { SyncStatus } from '../types';
-import { RefreshCw, Sparkles, Database, AlertCircle, Settings, Cloud, BookOpen } from 'lucide-react';
+import {
+  RefreshCw,
+  Sparkles,
+  Database,
+  AlertCircle,
+  Settings,
+  Cloud,
+  BookOpen,
+  Globe,
+} from 'lucide-react';
 import { GoogleSkillsLogo } from './GoogleSkillsLogo';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface HeaderProps {
   syncStatus: SyncStatus | null;
@@ -29,11 +39,12 @@ export const Header: React.FC<HeaderProps> = ({
   geminiModel,
   runtimeInfo,
 }) => {
+  const { lang, setLang, tr, tData } = useLanguage();
+
   return (
     <header className="border-b border-[#DADCE0] bg-white/95 backdrop-blur-md sticky top-0 z-40 shadow-2xs">
       <div className="google-rainbow-bar h-1.5 w-full" />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        {/* Branding & Title: Google Logo + Custom Education Emblem + Google Skills for Organizations v1.0 */}
         <GoogleSkillsLogo showSubtitle />
 
         {/* Status Indicators & Actions */}
@@ -44,10 +55,10 @@ export const Header: React.FC<HeaderProps> = ({
               className="flex items-center space-x-1.5 px-3 py-1.5 rounded-full bg-[#E8F0FE] border border-[#D2E3FC] text-[#174EA6] text-xs"
               title={
                 runtimeInfo.bqDataset
-                  ? `Data Warehouse activo: ${runtimeInfo.bqDataset}`
+                  ? `${tr('Data Warehouse activo', 'Active Data Warehouse')}: ${runtimeInfo.bqDataset}`
                   : runtimeInfo.gcsBucket
-                  ? `Almacenamiento GCS: gs://${runtimeInfo.gcsBucket}`
-                  : 'Ejecutando en Google Cloud Run'
+                  ? `${tr('Almacenamiento GCS', 'GCS Storage')}: gs://${runtimeInfo.gcsBucket}`
+                  : tr('Ejecutando en Google Cloud Run', 'Running on Google Cloud Run')
               }
             >
               <Cloud className="w-3.5 h-3.5 text-[#1A73E8]" />
@@ -79,20 +90,58 @@ export const Header: React.FC<HeaderProps> = ({
                 syncStatus?.mode === 'live' ? 'text-[#1E8E3E]' : 'text-[#F9AB00]'
               }`}
             />
-            <span className="text-[#5F6368]">Modo:</span>
+            <span className="text-[#5F6368]">{tr('Modo:', 'Mode:')}</span>
             <span className="font-semibold capitalize">
-              {syncStatus?.mode === 'live' ? 'API en Vivo' : 'Datos Demo'}
+              {syncStatus?.mode === 'live'
+                ? tr('API en Vivo', 'Live API')
+                : tr('Datos Demo', 'Demo Data')}
             </span>
+          </div>
+
+          {/* Language Switcher Pill (EN | ES) */}
+          <div
+            className="inline-flex items-center rounded-full bg-[#F1F3F4] border border-[#DADCE0] p-0.5 text-[11px] font-semibold shadow-2xs"
+            role="group"
+            aria-label={tr('Selector de idioma', 'Language selector')}
+          >
+            <Globe className="w-3.5 h-3.5 text-[#5F6368] ml-2 mr-1" />
+            <button
+              type="button"
+              onClick={() => setLang('en')}
+              className={`px-2.5 py-1 rounded-full transition-all cursor-pointer ${
+                lang === 'en'
+                  ? 'bg-white text-[#1A73E8] shadow-xs font-bold'
+                  : 'text-[#5F6368] hover:text-[#202124]'
+              }`}
+              title="Switch to English"
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang('es')}
+              className={`px-2.5 py-1 rounded-full transition-all cursor-pointer ${
+                lang === 'es'
+                  ? 'bg-white text-[#1A73E8] shadow-xs font-bold'
+                  : 'text-[#5F6368] hover:text-[#202124]'
+              }`}
+              title="Cambiar a Español"
+            >
+              ES
+            </button>
           </div>
 
           {/* Interactive Manuals / Help Center Button */}
           <button
             onClick={onOpenManuals}
             className="flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-white hover:bg-[#F8F9FA] text-[#3C4043] border border-[#DADCE0] hover:border-[#BDC1C6] transition-all shadow-2xs cursor-pointer"
-            title="Abrir Centro de Manuales (Uso, Cloud Run, BigQuery y Terraform)"
+            title={tr(
+              'Abrir Centro de Manuales (Uso, Cloud Run, BigQuery, Terraform y Gemini Enterprise)',
+              'Open Documentation & Manuals Center (User Guide, Cloud Run, BigQuery, Terraform & Gemini Enterprise)'
+            )}
           >
             <BookOpen className="w-3.5 h-3.5 text-[#1A73E8]" />
-            <span>Manuales</span>
+            <span>{tr('Manuales', 'Manuals')}</span>
           </button>
 
           {/* API Settings Button */}
@@ -100,10 +149,13 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               onClick={onOpenSettings}
               className="flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-white hover:bg-[#F8F9FA] text-[#3C4043] border border-[#DADCE0] hover:border-[#BDC1C6] transition-all shadow-2xs cursor-pointer"
-              title="Configurar Claves API y Slug de Organización"
+              title={tr(
+                'Configurar Claves API y Slug de Organización',
+                'Configure API Keys & Organization Slug'
+              )}
             >
               <Settings className="w-3.5 h-3.5 text-[#5F6368]" />
-              <span>Claves API</span>
+              <span>{tr('Claves API', 'API Keys')}</span>
             </button>
           )}
 
@@ -123,7 +175,9 @@ export const Header: React.FC<HeaderProps> = ({
               }`}
             />
             <span>
-              {isSyncing || syncStatus?.status === 'syncing' ? 'Sincronizando...' : 'Sincronizar'}
+              {isSyncing || syncStatus?.status === 'syncing'
+                ? tr('Sincronizando...', 'Syncing...')
+                : tr('Sincronizar', 'Sync')}
             </span>
           </button>
         </div>
@@ -135,7 +189,12 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="max-w-7xl mx-auto flex items-center space-x-2.5">
             <RefreshCw className="w-3.5 h-3.5 text-[#1A73E8] animate-spin shrink-0" />
             <span className="font-medium">
-              {syncStatus?.message || 'Sincronizando historial completo con Google Skills API v2...'}
+              {syncStatus?.message
+                ? tData(syncStatus.message)
+                : tr(
+                    'Sincronizando historial completo con Google Skills API v2...',
+                    'Synchronizing full learning history with Google Skills API v2...'
+                  )}
             </span>
           </div>
         </div>
@@ -145,7 +204,7 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="bg-[#FCE8E6] border-t border-[#FAD2CF] px-4 py-2 text-xs text-[#C5221F]">
           <div className="max-w-7xl mx-auto flex items-center space-x-2.5">
             <AlertCircle className="w-3.5 h-3.5 text-[#EA4335] shrink-0" />
-            <span className="font-medium">{syncStatus.message}</span>
+            <span className="font-medium">{tData(syncStatus.message)}</span>
           </div>
         </div>
       )}

@@ -4,7 +4,7 @@ import {
   NudgeCampaignDraft,
   NudgeSegmentSummary,
 } from '../types';
-import { translateLabel } from '../lib/i18n';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   Megaphone,
   Mail,
@@ -35,6 +35,8 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
   isLoading,
   geminiModel,
 }) => {
+  const { lang, locale, tr, tLabel, tData } = useLanguage();
+  void tLabel;
   const [selectedSegmentId, setSelectedSegmentId] = useState<CampaignSegmentId>('inactive_zero');
   const [channel, setChannel] = useState<'email' | 'chat'>('email');
   const [tone, setTone] = useState<'ejecutivo' | 'motivacional' | 'urgente'>('motivacional');
@@ -44,6 +46,22 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
   const [copiedEmails, setCopiedEmails] = useState(false);
 
   const activeSegment = segments.find((s) => s.id === selectedSegmentId) || segments[0];
+
+  const localizeSegmentText = (translated: string): string => {
+    if (lang !== 'en' || !translated) return translated;
+    if (translated === 'Licencias Sin Actividad (0 Horas)') {
+      return 'Inactive Licenses (0 Hours)';
+    }
+    if (
+      translated ===
+      'Talento con alto avance en ruta oficial listo para agendar examen Google Cloud'
+    ) {
+      return 'High-readiness talent on official tracks ready to schedule a Google Cloud exam';
+    }
+    return translated
+      .replace(/^(\d+)% listo — (.+)$/, '$1% ready — $2')
+      .replace(/^(\d+) aprobados \((.+)\)$/, '$1 passed ($2)');
+  };
 
   const handleGenerateDraft = async () => {
     setGenerating(true);
@@ -55,6 +73,7 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
           segmentId: selectedSegmentId,
           channel,
           tone,
+          lang,
         }),
       });
       const data = await res.json();
@@ -62,7 +81,7 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
         setDraft(data.draft);
       }
     } catch (err) {
-      console.error('Error generando campaña de activación:', err);
+      console.error('Error generating activation campaign:', err);
     } finally {
       setGenerating(false);
     }
@@ -70,7 +89,9 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
 
   const handleCopyBody = () => {
     if (!draft) return;
-    navigator.clipboard.writeText(`Asunto: ${draft.subject}\n\n${draft.messageBody}`);
+    navigator.clipboard.writeText(
+      `${tr('Asunto:', 'Subject:')} ${draft.subject}\n\n${draft.messageBody}`
+    );
     setCopiedBody(true);
     setTimeout(() => setCopiedBody(false), 2000);
   };
@@ -88,7 +109,10 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
       <div className="flex flex-col items-center justify-center min-h-[450px] space-y-4">
         <div className="w-12 h-12 border-4 border-[#FCE8E6] border-t-[#EA4335] rounded-full animate-spin" />
         <p className="text-[#5F6368] text-sm font-medium">
-          Segmentando audiencias de activación y retención...
+          {tr(
+            'Segmentando audiencias de activación y retención...',
+            'Segmenting activation and retention audiences...'
+          )}
         </p>
       </div>
     );
@@ -99,13 +123,22 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
       {/* Header */}
       <div className="google-card p-6 border-l-4 border-l-[#EA4335]">
         <span className="text-[11px] font-bold uppercase tracking-wider text-[#C5221F] bg-[#FCE8E6] px-2.5 py-0.5 rounded-full">
-          Activación Proactiva y Comunicación Interna
+          {tr(
+            'Activación Proactiva y Comunicación Interna',
+            'Proactive Activation & Internal Communications'
+          )}
         </span>
         <h2 className="text-xl font-bold text-[#202124] mt-2">
-          Centro de Campañas de Activación y Recordatorios (Nudge Hub)
+          {tr(
+            'Centro de Campañas de Activación y Recordatorios (Nudge Hub)',
+            'Activation & Engagement Campaigns Center (Nudge Hub)'
+          )}
         </h2>
         <p className="text-xs text-[#5F6368] mt-1">
-          Convierte los hallazgos de inactividad en acción inmediata: selecciona una audiencia y genera comunicados para Gmail o Google Chat con {geminiModel}.
+          {tr(
+            `Convierte los hallazgos de inactividad en acción inmediata: selecciona una audiencia y genera comunicados para Gmail o Google Chat con ${geminiModel}.`,
+            `Turn inactivity insights into immediate action: select a target audience and generate ready-to-send Gmail or Google Chat communications with ${geminiModel}.`
+          )}
         </p>
       </div>
 
@@ -129,15 +162,25 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
               <div className="pt-1">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] uppercase tracking-wider font-bold text-[#5F6368]">
-                    Segmento
+                    {tr('Segmento', 'Segment')}
                   </span>
-                  <span className="text-xl font-bold text-[#202124] font-mono">{seg.count}</span>
+                  <span className="text-xl font-bold text-[#202124] font-mono">
+                    {seg.count.toLocaleString(locale)}
+                  </span>
                 </div>
-                <h3 className="text-sm font-bold text-[#202124] mt-2">{seg.title}</h3>
-                <p className="text-[11px] text-[#5F6368] mt-1 leading-snug">{seg.subtitle}</p>
+                <h3 className="text-sm font-bold text-[#202124] mt-2">
+                  {localizeSegmentText(tData(seg.title))}
+                </h3>
+                <p className="text-[11px] text-[#5F6368] mt-1 leading-snug">
+                  {localizeSegmentText(tData(seg.subtitle))}
+                </p>
               </div>
-              <div className={`mt-4 pt-2 border-t border-[#E8EAED] text-[11px] font-semibold ${accent.badge}`}>
-                {isSelected ? '✓ Audiencia seleccionada' : 'Seleccionar audiencia →'}
+              <div
+                className={`mt-4 pt-2 border-t border-[#E8EAED] text-[11px] font-semibold ${accent.badge}`}
+              >
+                {isSelected
+                  ? tr('✓ Audiencia seleccionada', '✓ Selected audience')
+                  : tr('Seleccionar audiencia →', 'Select audience →')}
               </div>
             </button>
           );
@@ -152,7 +195,7 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-[#202124] flex items-center gap-2">
                 <Users className="w-4 h-4 text-[#EA4335]" />
-                Destinatarios ({activeSegment.count})
+                {tr('Destinatarios', 'Recipients')} ({activeSegment.count.toLocaleString(locale)})
               </h3>
               <button
                 onClick={handleCopyEmails}
@@ -163,14 +206,21 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
                 ) : (
                   <Copy className="w-3 h-3 text-[#5F6368]" />
                 )}
-                <span>{copiedEmails ? 'Correos copiados' : 'Copiar correos'}</span>
+                <span>
+                  {copiedEmails
+                    ? tr('Correos copiados', 'Emails copied')
+                    : tr('Copiar correos', 'Copy emails')}
+                </span>
               </button>
             </div>
 
             <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
               {activeSegment.sampleRecipients.length === 0 ? (
                 <p className="text-xs text-[#5F6368] py-4 text-center">
-                  No hay personas en este segmento actualmente.
+                  {tr(
+                    'No hay personas en este segmento actualmente.',
+                    'There are currently no learners in this segment.'
+                  )}
                 </p>
               ) : (
                 activeSegment.sampleRecipients.map((r) => (
@@ -184,11 +234,9 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
                     </div>
                     <div className="text-right shrink-0">
                       <span className="text-[10px] font-semibold text-[#C5221F] block">
-                        {r.detail}
+                        {localizeSegmentText(tData(r.detail))}
                       </span>
-                      <span className="text-[9px] text-[#5F6368]">
-                        {translateLabel(r.team_name)}
-                      </span>
+                      <span className="text-[9px] text-[#5F6368]">{tData(r.team_name)}</span>
                     </div>
                   </div>
                 ))
@@ -199,7 +247,7 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
             <div className="pt-4 border-t border-[#E8EAED] space-y-4">
               <div>
                 <label className="block text-[11px] font-semibold text-[#3C4043] mb-1.5">
-                  Canal de Envío
+                  {tr('Canal de Envío', 'Delivery Channel')}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -212,7 +260,7 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
                     }`}
                   >
                     <Mail className="w-3.5 h-3.5 text-[#EA4335]" />
-                    <span>Gmail / Correo</span>
+                    <span>{tr('Gmail / Correo', 'Gmail / Email')}</span>
                   </button>
                   <button
                     type="button"
@@ -231,21 +279,27 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
 
               <div>
                 <label className="block text-[11px] font-semibold text-[#3C4043] mb-1.5">
-                  Tono del Mensaje
+                  {tr('Tono del Mensaje', 'Message Tone')}
                 </label>
                 <div className="grid grid-cols-3 gap-2">
-                  {(['motivacional', 'ejecutivo', 'urgente'] as const).map((t) => (
+                  {(
+                    [
+                      { id: 'motivacional', label: tr('Motivacional', 'Motivational') },
+                      { id: 'ejecutivo', label: tr('Ejecutivo', 'Executive') },
+                      { id: 'urgente', label: tr('Urgente', 'Urgent') },
+                    ] as const
+                  ).map((t) => (
                     <button
-                      key={t}
+                      key={t.id}
                       type="button"
-                      onClick={() => setTone(t)}
-                      className={`py-1.5 rounded-full text-xs capitalize border transition-colors cursor-pointer ${
-                        tone === t
+                      onClick={() => setTone(t.id)}
+                      className={`py-1.5 rounded-full text-xs border transition-colors cursor-pointer ${
+                        tone === t.id
                           ? 'bg-[#FCE8E6] text-[#C5221F] border-[#F6AEA9] font-semibold'
                           : 'bg-[#F8FAFD] text-[#5F6368] border-[#DADCE0] hover:bg-[#F1F3F4]'
                       }`}
                     >
-                      {t}
+                      {t.label}
                     </button>
                   ))}
                 </div>
@@ -258,7 +312,9 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
               >
                 <Sparkles className={`w-4 h-4 ${generating ? 'animate-spin' : ''}`} />
                 <span>
-                  {generating ? 'Redactando Comunicado con IA...' : 'Redactar Campaña con Gemini IA'}
+                  {generating
+                    ? tr('Redactando Comunicado con IA...', 'Drafting Communication with AI...')
+                    : tr('Redactar Campaña con Gemini IA', 'Draft Campaign with Gemini AI')}
                 </span>
               </button>
             </div>
@@ -270,7 +326,10 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
               <div className="py-24 flex flex-col items-center justify-center space-y-3">
                 <div className="w-10 h-10 border-3 border-[#FCE8E6] border-t-[#EA4335] rounded-full animate-spin" />
                 <p className="text-xs text-[#3C4043] font-medium">
-                  Personalizando mensaje y seleccionando laboratorio recomendado con {geminiModel}...
+                  {tr(
+                    `Personalizando mensaje y seleccionando laboratorio recomendado con ${geminiModel}...`,
+                    `Personalizing message and selecting recommended hands-on lab with ${geminiModel}...`
+                  )}
                 </p>
               </div>
             ) : draft ? (
@@ -278,7 +337,8 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8EAED] pb-3">
                   <div>
                     <span className="text-[10px] font-mono font-bold uppercase text-[#1A73E8]">
-                      Vista Previa Lista para Enviar ({draft.channel === 'email' ? 'Gmail' : 'Google Chat'})
+                      {tr('Vista Previa Lista para Enviar', 'Ready-to-Send Preview')} (
+                      {draft.channel === 'email' ? 'Gmail' : 'Google Chat'})
                     </span>
                     <h4 className="text-base font-bold text-[#202124] mt-0.5">{draft.subject}</h4>
                   </div>
@@ -293,7 +353,9 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
                       ) : (
                         <Copy className="w-3.5 h-3.5 text-[#5F6368]" />
                       )}
-                      <span>{copiedBody ? 'Copiado' : 'Copiar Mensaje'}</span>
+                      <span>
+                        {copiedBody ? tr('Copiado', 'Copied') : tr('Copiar Mensaje', 'Copy Message')}
+                      </span>
                     </button>
 
                     {draft.channel === 'email' && draft.recipientEmails.length > 0 && (
@@ -306,7 +368,7 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
                         className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] text-white text-xs font-semibold shadow-2xs"
                       >
                         <Send className="w-3.5 h-3.5" />
-                        <span>Abrir en Cliente de Correo</span>
+                        <span>{tr('Abrir en Cliente de Correo', 'Open in Email Client')}</span>
                       </a>
                     )}
                   </div>
@@ -319,9 +381,14 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
                 <div className="p-3.5 rounded-xl bg-[#E8F0FE]/60 border border-[#D2E3FC] flex items-center justify-between text-xs">
                   <div>
                     <span className="text-[10px] text-[#5F6368] font-medium block">
-                      Módulo sugerido incluido en la campaña:
+                      {tr(
+                        'Módulo sugerido incluido en la campaña:',
+                        'Recommended module included in campaign:'
+                      )}
                     </span>
-                    <span className="font-semibold text-[#174EA6]">{draft.recommendedLabName}</span>
+                    <span className="font-semibold text-[#174EA6]">
+                      {tData(draft.recommendedLabName)}
+                    </span>
                   </div>
                   <a
                     href={draft.recommendedLabUrl}
@@ -329,7 +396,7 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-[#1A73E8] hover:text-[#1557B0] font-semibold shrink-0"
                   >
-                    Ver módulo
+                    {tr('Ver módulo', 'View module')}
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                 </div>
@@ -338,8 +405,14 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
               <div className="py-24 text-center text-[#5F6368] text-xs flex flex-col items-center gap-3">
                 <Megaphone className="w-9 h-9 text-[#EA4335]/70" />
                 <span>
-                  Elige el segmento, canal y tono a la izquierda y haz clic en{' '}
-                  <strong>"Redactar Campaña con Gemini IA"</strong>.
+                  {tr(
+                    'Elige el segmento, canal y tono a la izquierda y haz clic en',
+                    'Select the audience segment, channel, and tone on the left, then click'
+                  )}{' '}
+                  <strong>
+                    "{tr('Redactar Campaña con Gemini IA', 'Draft Campaign with Gemini AI')}"
+                  </strong>
+                  .
                 </span>
               </div>
             )}

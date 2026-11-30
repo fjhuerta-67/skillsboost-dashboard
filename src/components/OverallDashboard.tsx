@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { OverallStats } from '../types';
-import { translateLabel } from '../lib/i18n';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   GraduationCap,
   Clock,
@@ -50,6 +50,7 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
   isLoading,
   onSelectMember,
 }) => {
+  const { lang, locale, tr, tLabel, tData } = useLanguage();
   const [searchTerm, setSearchTerm] = useState('');
 
   if (isLoading || !stats) {
@@ -57,21 +58,26 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
       <div className="flex flex-col items-center justify-center min-h-[500px] space-y-4">
         <div className="w-12 h-12 border-4 border-[#E8F0FE] border-t-[#1A73E8] rounded-full animate-spin" />
         <p className="text-[#5F6368] text-sm font-medium">
-          Consolidando métricas de capacitación desde Google Skills...
+          {tr(
+            'Consolidando métricas de capacitación desde Google Skills...',
+            'Consolidating training metrics from Google Skills...'
+          )}
         </p>
       </div>
     );
   }
 
+  const query = searchTerm.toLowerCase();
   const filteredLearners = stats.topLearners.filter(
     (l) =>
-      l.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      l.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      l.team.toLowerCase().includes(searchTerm.toLowerCase())
+      l.name.toLowerCase().includes(query) ||
+      l.email.toLowerCase().includes(query) ||
+      l.team.toLowerCase().includes(query) ||
+      tData(tLabel(l.team)).toLowerCase().includes(query)
   );
 
   return (
-    <div className="space-y-8 animate-fadeIn">
+    <div className="space-y-8 animate-fadeIn" data-lang={lang}>
       {/* KPI Cards Grid — Colorful Google 4-Color Accents */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {/* Total Trainings Taken — Google Blue */}
@@ -79,21 +85,24 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#4285F4]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Capacitaciones Tomadas
+              {tr('Capacitaciones Tomadas', 'Trainings Taken')}
             </span>
             <div className="p-2 rounded-xl bg-[#E8F0FE] text-[#1A73E8]">
               <GraduationCap className="w-4 h-4" />
             </div>
           </div>
           <div className="text-3xl font-bold text-[#202124] tracking-tight">
-            {stats.totalTrainingsTaken.toLocaleString()}
+            {stats.totalTrainingsTaken.toLocaleString(locale)}
           </div>
           <div className="mt-2 flex items-center text-xs text-[#5F6368] space-x-1">
             <span className="text-[#137333] font-semibold">
-              {stats.totalCompletions.toLocaleString()} aprobadas
+              {stats.totalCompletions.toLocaleString(locale)} {tr('aprobadas', 'completed')}
             </span>
             <span>•</span>
-            <span>{(stats.totalTrainingsTaken - stats.totalCompletions).toLocaleString()} en curso</span>
+            <span>
+              {(stats.totalTrainingsTaken - stats.totalCompletions).toLocaleString(locale)}{' '}
+              {tr('en curso', 'in progress')}
+            </span>
           </div>
         </div>
 
@@ -101,17 +110,21 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
         <div className="google-card p-5 relative overflow-hidden">
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#34A853]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider">Horas Totales</span>
+            <span className="text-xs font-semibold uppercase tracking-wider">
+              {tr('Horas Totales', 'Total Hours')}
+            </span>
             <div className="p-2 rounded-xl bg-[#E6F4EA] text-[#1E8E3E]">
               <Clock className="w-4 h-4" />
             </div>
           </div>
           <div className="text-3xl font-bold text-[#202124] tracking-tight">
-            {stats.totalHoursSpent.toLocaleString()}{' '}
-            <span className="text-lg font-normal text-[#5F6368]">hrs</span>
+            {stats.totalHoursSpent.toLocaleString(locale)}{' '}
+            <span className="text-lg font-normal text-[#5F6368]">{tr('hrs', 'hrs')}</span>
           </div>
           <div className="mt-2 flex items-center text-xs text-[#5F6368]">
-            <span>Inversión total de la organización</span>
+            <span>
+              {tr('Inversión total de la organización', 'Total organizational time investment')}
+            </span>
           </div>
         </div>
 
@@ -120,18 +133,18 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#FBBC04]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Horas Prom. / Persona
+              {tr('Horas Prom. / Persona', 'Avg. Hours / Learner')}
             </span>
             <div className="p-2 rounded-xl bg-[#FEF7E0] text-[#E37400]">
               <TrendingUp className="w-4 h-4" />
             </div>
           </div>
           <div className="text-3xl font-bold text-[#202124] tracking-tight">
-            {stats.avgHoursPerPerson.toLocaleString()}{' '}
-            <span className="text-lg font-normal text-[#5F6368]">hrs</span>
+            {stats.avgHoursPerPerson.toLocaleString(locale)}{' '}
+            <span className="text-lg font-normal text-[#5F6368]">{tr('hrs', 'hrs')}</span>
           </div>
           <div className="mt-2 flex items-center text-xs text-[#5F6368]">
-            <span>Por colaborador con actividad</span>
+            <span>{tr('Por colaborador con actividad', 'Per active learner')}</span>
           </div>
         </div>
 
@@ -140,7 +153,7 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#EA4335]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Tasa de Aprobación
+              {tr('Tasa de Aprobación', 'Pass Rate')}
             </span>
             <div className="p-2 rounded-xl bg-[#FCE8E6] text-[#D93025]">
               <Award className="w-4 h-4" />
@@ -149,38 +162,44 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
           <div className="text-3xl font-bold text-[#202124] tracking-tight">{stats.passRate}%</div>
           <div className="mt-2 flex items-center text-xs text-[#5F6368] space-x-1">
             <span className="text-[#C5221F] font-semibold">
-              {stats.totalPassed.toLocaleString()} actividades acreditadas
+              {stats.totalPassed.toLocaleString(locale)}{' '}
+              {tr('actividades acreditadas', 'accredited activities')}
             </span>
           </div>
         </div>
 
-        {/* Active Learners — Gemini Purple / Google Blue */}
+        {/* Active Learners — Purple / Google Blue */}
         <div className="google-card p-5 relative overflow-hidden">
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#9334E6]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Colaboradores Formados
+              {tr('Colaboradores Formados', 'Trained Learners')}
             </span>
             <div className="p-2 rounded-xl bg-[#F3E8FD] text-[#9334E6]">
               <UserCheck className="w-4 h-4" />
             </div>
           </div>
           <div className="text-3xl font-bold text-[#202124] tracking-tight">
-            {stats.totalActiveLearners.toLocaleString()}
+            {stats.totalActiveLearners.toLocaleString(locale)}
           </div>
           <div className="mt-2 flex items-center text-xs text-[#5F6368] space-x-1">
             {stats.currentYearActiveLearners !== undefined &&
             stats.contractedLicenses !== undefined ? (
               <>
                 <span className="text-[#1967D2] font-semibold">
-                  {stats.currentYearActiveLearners.toLocaleString()} activos en{' '}
-                  {stats.currentYearLabel || '2026'}
+                  {stats.currentYearActiveLearners.toLocaleString(locale)}{' '}
+                  {tr('activos en', 'active in')} {stats.currentYearLabel || '2026'}
                 </span>
                 <span>•</span>
-                <span>de {stats.contractedLicenses.toLocaleString()} licencias</span>
+                <span>
+                  {tr('de', 'of')} {stats.contractedLicenses.toLocaleString(locale)}{' '}
+                  {tr('licencias', 'licenses')}
+                </span>
               </>
             ) : (
-              <span>Colaboradores con actividad en la org.</span>
+              <span>
+                {tr('Colaboradores con actividad en la org.', 'Active learners across the org.')}
+              </span>
             )}
           </div>
         </div>
@@ -196,14 +215,20 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
             </div>
             <div>
               <div className="text-xs font-bold text-[#202124]">
-                Conciliación Oficial — Contrato Vigente vs. Histórico Multianual (API v2)
+                {tr(
+                  'Conciliación Oficial — Contrato Vigente vs. Histórico Multianual (API v2)',
+                  'Official Reconciliation — Active Contract vs. Multi-Year History (API v2)'
+                )}
               </div>
               <div className="text-[11px] text-[#5F6368]">
-                Cupo concurrente actual frente al acumulado histórico de{' '}
+                {tr(
+                  'Cupo concurrente actual frente al acumulado histórico de',
+                  'Current concurrent seat pool vs. all-time cumulative metrics from'
+                )}{' '}
                 <code className="text-[#1967D2] bg-[#E8F0FE] px-1.5 py-0.5 rounded">
                   /organizations/stats
                 </code>{' '}
-                (incluye rotación de licencias)
+                {tr('(incluye rotación de licencias)', '(includes license rotation)')}
               </div>
             </div>
           </div>
@@ -212,15 +237,15 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
             {stats.contractedLicenses !== undefined && (
               <div>
                 <span className="text-[#5F6368] block text-[10px] uppercase font-semibold">
-                  Cupo Vigente
+                  {tr('Cupo Vigente', 'Active Pool')}
                 </span>
                 <span className="font-bold text-[#202124] text-sm">
-                  {stats.contractedLicenses.toLocaleString()} licencias
+                  {stats.contractedLicenses.toLocaleString(locale)} {tr('licencias', 'licenses')}
                 </span>
                 {stats.currentYearActiveLearners !== undefined && (
                   <span className="text-[#1967D2] ml-1.5 text-[11px] font-medium">
-                    ({stats.currentYearActiveLearners.toLocaleString()} en uso{' '}
-                    {stats.currentYearLabel || '2026'})
+                    ({stats.currentYearActiveLearners.toLocaleString(locale)}{' '}
+                    {tr('en uso', 'in use')} {stats.currentYearLabel || '2026'})
                   </span>
                 )}
               </div>
@@ -228,19 +253,22 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
             {stats.officialAcceptedInvitations !== undefined && (
               <div>
                 <span className="text-[#5F6368] block text-[10px] uppercase font-semibold">
-                  Inv. Aceptadas (Hist. 2020–{String(stats.currentYearLabel || '2026').slice(-2)})
+                  {tr('Inv. Aceptadas (Hist.', 'Accepted Inv. (Hist.')} 2020–
+                  {String(stats.currentYearLabel || '2026').slice(-2)})
                 </span>
                 <span className="font-bold text-[#137333] text-sm">
-                  {stats.officialAcceptedInvitations.toLocaleString()}
+                  {stats.officialAcceptedInvitations.toLocaleString(locale)}
                 </span>
                 {stats.estimatedRotatedSeats !== undefined && stats.estimatedRotatedSeats > 0 && (
                   <span className="text-[#5F6368] ml-1 text-[11px]">
-                    (incl. {stats.estimatedRotatedSeats.toLocaleString()}+ rotadas)
+                    ({tr('incl.', 'incl.')} {stats.estimatedRotatedSeats.toLocaleString(locale)}+{' '}
+                    {tr('rotadas', 'rotated')})
                   </span>
                 )}
                 {stats.officialPendingInvitations !== undefined && (
                   <span className="text-[#5F6368] ml-1 text-[11px]">
-                    • +{stats.officialPendingInvitations.toLocaleString()} pend.
+                    • +{stats.officialPendingInvitations.toLocaleString(locale)}{' '}
+                    {tr('pend.', 'pend.')}
                   </span>
                 )}
               </div>
@@ -248,30 +276,30 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
             {stats.skillsBadgesEarned !== undefined && (
               <div>
                 <span className="text-[#5F6368] block text-[10px] uppercase font-semibold">
-                  Skill Badges (Hist.)
+                  {tr('Skill Badges (Hist.)', 'Skill Badges (All-Time)')}
                 </span>
                 <span className="font-bold text-[#E37400] text-sm">
-                  {stats.skillsBadgesEarned.toLocaleString()}
+                  {stats.skillsBadgesEarned.toLocaleString(locale)}
                 </span>
               </div>
             )}
             {stats.officialCoursesCompleted !== undefined && (
               <div>
                 <span className="text-[#5F6368] block text-[10px] uppercase font-semibold">
-                  Cursos Completados
+                  {tr('Cursos Completados', 'Courses Completed')}
                 </span>
                 <span className="font-bold text-[#1A73E8] text-sm">
-                  {stats.officialCoursesCompleted.toLocaleString()}
+                  {stats.officialCoursesCompleted.toLocaleString(locale)}
                 </span>
               </div>
             )}
             {stats.officialLabsPassed !== undefined && (
               <div>
                 <span className="text-[#5F6368] block text-[10px] uppercase font-semibold">
-                  Labs Aprobados
+                  {tr('Labs Aprobados', 'Labs Passed')}
                 </span>
                 <span className="font-bold text-[#9334E6] text-sm">
-                  {stats.officialLabsPassed.toLocaleString()}
+                  {stats.officialLabsPassed.toLocaleString(locale)}
                 </span>
               </div>
             )}
@@ -287,10 +315,13 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
             <div>
               <h3 className="text-base font-bold text-[#202124] flex items-center gap-2">
                 <BarChart3 className="w-4 h-4 text-[#1A73E8]" />
-                Velocidad de Finalización en el Tiempo
+                {tr('Velocidad de Finalización en el Tiempo', 'Completion Velocity Over Time')}
               </h3>
               <p className="text-xs text-[#5F6368] mt-0.5">
-                Capacitaciones completadas mensualmente y horas totales dedicadas en Google Skills
+                {tr(
+                  'Capacitaciones completadas mensualmente y horas totales dedicadas en Google Skills',
+                  'Monthly training completions and total hours invested in Google Skills'
+                )}
               </p>
             </div>
           </div>
@@ -317,7 +348,7 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
                 <Area
                   type="monotone"
                   dataKey="completions"
-                  name="Completadas"
+                  name={tr('Completadas', 'Completions')}
                   stroke="#1A73E8"
                   strokeWidth={2.5}
                   fillOpacity={1}
@@ -326,7 +357,7 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
                 <Area
                   type="monotone"
                   dataKey="hours"
-                  name="Horas Invertidas"
+                  name={tr('Horas Invertidas', 'Hours Invested')}
                   stroke="#34A853"
                   strokeWidth={2.5}
                   fillOpacity={1}
@@ -342,10 +373,13 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
           <div className="mb-4">
             <h3 className="text-base font-bold text-[#202124] flex items-center gap-2">
               <PieIcon className="w-4 h-4 text-[#34A853]" />
-              Formatos de Actividad
+              {tr('Formatos de Actividad', 'Activity Formats')}
             </h3>
             <p className="text-xs text-[#5F6368] mt-0.5">
-              Desglose por Laboratorios, Cursos y Certificaciones
+              {tr(
+                'Desglose por Laboratorios, Cursos y Certificaciones',
+                'Breakdown across Hands-on Labs, Courses, and Certifications'
+              )}
             </p>
           </div>
           <div className="h-64 w-full">
@@ -354,7 +388,7 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
                 <Pie
                   data={stats.activityTypeBreakdown.map((entry) => ({
                     ...entry,
-                    displayType: translateLabel(entry.type),
+                    displayType: tLabel(entry.type),
                   }))}
                   cx="50%"
                   cy="50%"
@@ -386,10 +420,13 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
           <div>
             <h3 className="text-base font-bold text-[#202124] flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-[#E37400]" />
-              Capacitaciones Más Frecuentes
+              {tr('Capacitaciones Más Frecuentes', 'Most Popular Trainings')}
             </h3>
             <p className="text-xs text-[#5F6368] mt-0.5">
-              Clasificadas por total de inscripciones y calificación promedio entre todos los estudiantes
+              {tr(
+                'Clasificadas por total de inscripciones y calificación promedio entre todos los estudiantes',
+                'Ranked by total enrollments and average score across all learners'
+              )}
             </p>
           </div>
         </div>
@@ -410,7 +447,7 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
                 <div>
                   <div className="flex items-center justify-between mb-2 pt-1">
                     <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#E8F0FE] text-[#1967D2] border border-[#D2E3FC]">
-                      {translateLabel(training.type)}
+                      {tLabel(training.type)}
                     </span>
                     <span className="text-xs text-[#5F6368] font-mono font-semibold">
                       #{idx + 1}
@@ -423,11 +460,13 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
 
                 <div className="mt-4 pt-3 border-t border-[#E8EAED] flex items-center justify-between text-xs">
                   <div>
-                    <span className="text-[#5F6368]">Inscripciones: </span>
-                    <span className="font-bold text-[#202124]">{training.takenCount}</span>
+                    <span className="text-[#5F6368]">{tr('Inscripciones:', 'Enrollments:')} </span>
+                    <span className="font-bold text-[#202124]">
+                      {training.takenCount.toLocaleString(locale)}
+                    </span>
                   </div>
                   <div className="flex items-center space-x-1">
-                    <span className="text-[#5F6368]">Prom.: </span>
+                    <span className="text-[#5F6368]">{tr('Prom.:', 'Avg.:')} </span>
                     <span className="font-bold text-[#137333]">{training.avgScore}%</span>
                   </div>
                 </div>
@@ -443,10 +482,13 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
           <div>
             <h3 className="text-base font-bold text-[#202124] flex items-center gap-2">
               <Award className="w-4 h-4 text-[#FBBC04]" />
-              Mejores Estudiantes y Alto Desempeño
+              {tr('Mejores Estudiantes y Alto Desempeño', 'Top Learners & High Performers')}
             </h3>
             <p className="text-xs text-[#5F6368] mt-0.5">
-              Miembros de la organización clasificados por capacitaciones completadas y horas totales invertidas
+              {tr(
+                'Miembros de la organización clasificados por capacitaciones completadas y horas totales invertidas',
+                'Organization members ranked by completed trainings and total hours invested'
+              )}
             </p>
           </div>
 
@@ -455,7 +497,7 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
             <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#5F6368]" />
             <input
               type="text"
-              placeholder="Buscar por estudiante o equipo..."
+              placeholder={tr('Buscar por estudiante o equipo...', 'Search by learner or team...')}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full bg-[#F8FAFD] border border-[#DADCE0] rounded-full pl-10 pr-4 py-2 text-xs text-[#202124] placeholder-[#5F6368] focus:bg-white focus:outline-none focus:border-[#1A73E8] focus:ring-2 focus:ring-[#E8F0FE] transition-all"
@@ -467,20 +509,27 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-[#E8EAED] bg-[#F8FAFD] text-[11px] font-semibold text-[#5F6368] uppercase tracking-wider">
-                <th className="py-3.5 px-6">Posición</th>
-                <th className="py-3.5 px-6">Estudiante</th>
-                <th className="py-3.5 px-6">Equipo</th>
-                <th className="py-3.5 px-6 text-center">Capacitaciones Completadas</th>
-                <th className="py-3.5 px-6 text-center">Evaluaciones Aprobadas</th>
-                <th className="py-3.5 px-6 text-center">Horas Totales</th>
-                <th className="py-3.5 px-6 text-right">Detalle</th>
+                <th className="py-3.5 px-6">{tr('Posición', 'Rank')}</th>
+                <th className="py-3.5 px-6">{tr('Estudiante', 'Learner')}</th>
+                <th className="py-3.5 px-6">{tr('Equipo', 'Team')}</th>
+                <th className="py-3.5 px-6 text-center">
+                  {tr('Capacitaciones Completadas', 'Completed Trainings')}
+                </th>
+                <th className="py-3.5 px-6 text-center">
+                  {tr('Evaluaciones Aprobadas', 'Passed Assessments')}
+                </th>
+                <th className="py-3.5 px-6 text-center">{tr('Horas Totales', 'Total Hours')}</th>
+                <th className="py-3.5 px-6 text-right">{tr('Detalle', 'Details')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E8EAED] text-xs">
               {filteredLearners.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-[#5F6368]">
-                    Ningún estudiante coincide con los criterios de búsqueda.
+                    {tr(
+                      'Ningún estudiante coincide con los criterios de búsqueda.',
+                      'No learners match your search criteria.'
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -501,23 +550,26 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
                     </td>
                     <td className="py-3.5 px-6 text-[#3C4043]">
                       <span className="px-2.5 py-0.5 rounded-full bg-[#F1F3F4] border border-[#DADCE0] text-[11px] font-medium">
-                        {translateLabel(learner.team)}
+                        {tData(tLabel(learner.team))}
                       </span>
                     </td>
                     <td className="py-3.5 px-6 text-center font-bold text-[#202124]">
-                      {learner.completedCount}
+                      {learner.completedCount.toLocaleString(locale)}
                     </td>
                     <td className="py-3.5 px-6 text-center">
                       <span className="inline-flex items-center text-[#137333] bg-[#E6F4EA] px-2.5 py-0.5 rounded-full gap-1 font-semibold">
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        {learner.passedCount}
+                        {learner.passedCount.toLocaleString(locale)}
                       </span>
                     </td>
                     <td className="py-3.5 px-6 text-center font-bold text-[#1A73E8]">
-                      {learner.hoursSpent} hrs
+                      {learner.hoursSpent.toLocaleString(locale)} {tr('hrs', 'hrs')}
                     </td>
                     <td className="py-3.5 px-6 text-right">
-                      <button className="text-[#5F6368] group-hover:text-[#1A73E8] p-1.5 rounded-full group-hover:bg-[#E8F0FE] transition-colors">
+                      <button
+                        title={tr('Ver detalle del estudiante', 'View learner details')}
+                        className="text-[#5F6368] group-hover:text-[#1A73E8] p-1.5 rounded-full group-hover:bg-[#E8F0FE] transition-colors"
+                      >
                         <ChevronRight className="w-4 h-4" />
                       </button>
                     </td>

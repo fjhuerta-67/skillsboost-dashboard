@@ -4,7 +4,7 @@ import {
   CurriculumCompliancePlanReport,
   CurriculumComplianceResponse,
 } from '../types';
-import { translateLabel } from '../lib/i18n';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   CheckCircle2,
   Clock,
@@ -58,6 +58,30 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
   onSelectMember,
   onGoToCurriculum,
 }) => {
+  const { lang, locale, tr, tLabel, tData } = useLanguage();
+
+  const translateActivityStatus = useCallback(
+    (status: string) => {
+      if (status === 'Aprobado') return tr('Aprobado', 'Passed');
+      if (status === 'En Curso') return tr('En Curso', 'In Progress');
+      if (status === 'No Aprobado') return tr('No Aprobado', 'Not Passed');
+      return tData(status);
+    },
+    [tr, tData]
+  );
+
+  const translateLearnerStage = useCallback(
+    (stage: string) => {
+      if (stage === 'all') return tr('Todos', 'All');
+      if (stage === 'Completada') return tr('Completada', 'Completed');
+      if (stage === 'Avanzado') return tr('Avanzado', 'Advanced');
+      if (stage === 'En Curso') return tr('En Curso', 'In Progress');
+      if (stage === 'Sin Iniciar') return tr('Sin Iniciar', 'Not Started');
+      return tData(stage);
+    },
+    [tr, tData]
+  );
+
   const [subTab, setSubTab] = useState<'activities' | 'compliance'>(
     focusedPlanId ? 'compliance' : initialSubTab
   );
@@ -117,7 +141,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
         }
       }
     } catch (err) {
-      console.error('Error cargando cumplimiento de rutas:', err);
+      console.error('Error loading curriculum compliance:', err);
     } finally {
       setLoadingCompliance(false);
     }
@@ -143,7 +167,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
         setTracking(data.tracking);
       }
     } catch (err) {
-      console.error('Error cargando tablero de seguimiento de actividades:', err);
+      console.error('Error loading activity tracking dashboard:', err);
     } finally {
       setLoadingTracking(false);
     }
@@ -171,10 +195,11 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
       return (
         l.name.toLowerCase().includes(q) ||
         l.email.toLowerCase().includes(q) ||
-        l.team_name.toLowerCase().includes(q)
+        l.team_name.toLowerCase().includes(q) ||
+        tData(l.team_name).toLowerCase().includes(q)
       );
     });
-  }, [activeCompliancePlan, learnerSearch, learnerStageFilter]);
+  }, [activeCompliancePlan, learnerSearch, learnerStageFilter, tData]);
 
   const resetActivityFilters = () => {
     setSearchQuery('');
@@ -198,28 +223,28 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
     };
     const rows = [
       [
-        'Colaborador',
-        'Correo',
-        'Equipo',
-        'Actividad',
-        'Tipo',
-        'Dominio',
-        'Estado',
-        'Calificacion %',
-        'Minutos',
-        'Fecha Inicio',
-        'Fecha Fin',
-        'Deep Link Google Skills',
+        tr('Colaborador', 'Learner'),
+        tr('Correo', 'Email'),
+        tr('Equipo', 'Team'),
+        tr('Actividad', 'Activity'),
+        tr('Tipo', 'Type'),
+        tr('Dominio', 'Domain'),
+        tr('Estado', 'Status'),
+        tr('Calificacion %', 'Score %'),
+        tr('Minutos', 'Minutes'),
+        tr('Fecha Inicio', 'Start Date'),
+        tr('Fecha Fin', 'Completion Date'),
+        tr('Deep Link Google Skills', 'Google Skills Deep Link'),
       ].join(','),
       ...tracking.items.map((it) =>
         [
           esc(it.memberName),
           esc(it.memberEmail),
-          esc(it.team_name),
-          esc(it.activityName),
-          esc(translateLabel(it.activityType)),
-          esc(translateLabel(it.category)),
-          esc(it.statusLabel),
+          esc(tData(it.team_name)),
+          esc(tData(it.activityName)),
+          esc(tLabel(it.activityType)),
+          esc(tLabel(it.category)),
+          esc(translateActivityStatus(it.statusLabel)),
           it.scorePct ?? '',
           it.minutesSpent,
           esc(it.dateStarted),
@@ -232,7 +257,8 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'seguimiento-actividades-filtrado.csv';
+    a.download =
+      lang === 'en' ? 'filtered-activity-tracking.csv' : 'seguimiento-actividades-filtrado.csv';
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -243,13 +269,22 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
       <div className="google-card p-6 border-l-4 border-l-[#34A853] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#137333] bg-[#E6F4EA] px-2.5 py-0.5 rounded-full">
-            Monitoreo Operativo LXP • Deep-Links y Tracking Automático
+            {tr(
+              'Monitoreo Operativo LXP • Deep-Links y Tracking Automático',
+              'LXP Operational Monitoring • Deep-Links & Automated Tracking'
+            )}
           </span>
           <h2 className="text-xl font-bold text-[#202124] mt-2">
-            Centro de Seguimiento de Actividades y Cumplimiento de Rutas
+            {tr(
+              'Centro de Seguimiento de Actividades y Cumplimiento de Rutas',
+              'Activity Tracking & Learning Path Compliance Hub'
+            )}
           </h2>
           <p className="text-xs text-[#5F6368] mt-1">
-            Supervisa todas las actividades iniciadas y aprobadas en tiempo real y mide automáticamente el avance de cada cohorte en tus rutas con IA.
+            {tr(
+              'Supervisa todas las actividades iniciadas y aprobadas en tiempo real y mide automáticamente el avance de cada cohorte en tus rutas con IA.',
+              'Monitor all started and passed activities in real time and automatically track each cohort’s progress across your AI learning paths.'
+            )}
           </p>
         </div>
 
@@ -264,7 +299,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
             }`}
           >
             <Activity className="w-3.5 h-3.5" />
-            <span>Tablero de Actividades</span>
+            <span>{tr('Tablero de Actividades', 'Activity Dashboard')}</span>
           </button>
           <button
             type="button"
@@ -276,7 +311,9 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
-            <span>Cumplimiento de Rutas ({compliancePlans.length})</span>
+            <span>
+              {tr('Cumplimiento de Rutas', 'Path Compliance')} ({compliancePlans.length})
+            </span>
           </button>
         </div>
       </div>
@@ -291,7 +328,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-bold text-[#202124]">
                 <Filter className="w-4 h-4 text-[#1A73E8]" />
-                <span>Filtros Dinámicos de Actividades</span>
+                <span>{tr('Filtros Dinámicos de Actividades', 'Dynamic Activity Filters')}</span>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -300,7 +337,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#F1F3F4] hover:bg-[#E8EAED] text-[#3C4043] text-[11px] font-medium cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" />
-                  <span>Limpiar filtros</span>
+                  <span>{tr('Limpiar filtros', 'Clear filters')}</span>
                 </button>
                 <button
                   type="button"
@@ -309,7 +346,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#1E8E3E] hover:bg-[#137333] text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Exportar Vista CSV</span>
+                  <span>{tr('Exportar Vista CSV', 'Export CSV View')}</span>
                 </button>
               </div>
             </div>
@@ -321,7 +358,10 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Buscar alumno, correo, laboratorio o curso..."
+                  placeholder={tr(
+                    'Buscar alumno, correo, laboratorio o curso...',
+                    'Search learner, email, lab, or course...'
+                  )}
                   className="w-full bg-[#F8FAFD] border border-[#DADCE0] rounded-xl pl-8 pr-3 py-2 text-xs text-[#202124] focus:outline-none focus:border-[#1A73E8] focus:bg-white"
                 />
               </div>
@@ -334,10 +374,10 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                 }}
                 className="bg-white border border-[#DADCE0] rounded-xl px-3 py-2 text-xs text-[#202124] focus:outline-none focus:border-[#1A73E8]"
               >
-                <option value="all">Todos los Equipos</option>
+                <option value="all">{tr('Todos los Equipos', 'All Teams')}</option>
                 {(tracking?.availableTeams || []).map((t) => (
                   <option key={t.slug} value={t.slug}>
-                    {t.name}
+                    {tData(t.name)}
                   </option>
                 ))}
               </select>
@@ -350,10 +390,10 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                 }}
                 className="bg-white border border-[#DADCE0] rounded-xl px-3 py-2 text-xs text-[#202124] focus:outline-none focus:border-[#1A73E8]"
               >
-                <option value="all">Todos los Tipos</option>
+                <option value="all">{tr('Todos los Tipos', 'All Types')}</option>
                 {(tracking?.availableTypes || []).map((t) => (
                   <option key={t} value={t}>
-                    {translateLabel(t)}
+                    {tLabel(t)}
                   </option>
                 ))}
               </select>
@@ -366,10 +406,10 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                 }}
                 className="bg-white border border-[#DADCE0] rounded-xl px-3 py-2 text-xs text-[#202124] focus:outline-none focus:border-[#1A73E8]"
               >
-                <option value="all">Todos los Dominios</option>
+                <option value="all">{tr('Todos los Dominios', 'All Domains')}</option>
                 {(tracking?.availableCategories || []).map((c) => (
                   <option key={c} value={c}>
-                    {translateLabel(c)}
+                    {tLabel(c)}
                   </option>
                 ))}
               </select>
@@ -382,15 +422,15 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                 }}
                 className="bg-white border border-[#DADCE0] rounded-xl px-3 py-2 text-xs text-[#202124] focus:outline-none focus:border-[#1A73E8]"
               >
-                <option value="all">Todos los Estados</option>
-                <option value="passed">Aprobadas</option>
-                <option value="in_progress">En Curso</option>
-                <option value="failed">No Aprobadas</option>
+                <option value="all">{tr('Todos los Estados', 'All Statuses')}</option>
+                <option value="passed">{tr('Aprobadas', 'Passed')}</option>
+                <option value="in_progress">{tr('En Curso', 'In Progress')}</option>
+                <option value="failed">{tr('No Aprobadas', 'Not Passed')}</option>
               </select>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-[#5F6368]">
-              <span className="font-medium">Ventana de fechas:</span>
+              <span className="font-medium">{tr('Ventana de fechas:', 'Date range:')}</span>
               <input
                 type="date"
                 value={startDate}
@@ -400,7 +440,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                 }}
                 className="bg-white border border-[#DADCE0] rounded-lg px-2.5 py-1 text-xs text-[#202124]"
               />
-              <span>a</span>
+              <span>{tr('a', 'to')}</span>
               <input
                 type="date"
                 value={endDate}
@@ -416,7 +456,12 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
           {loadingTracking && !tracking ? (
             <div className="google-card p-16 flex flex-col items-center justify-center space-y-3">
               <div className="w-10 h-10 border-4 border-[#E8F0FE] border-t-[#1A73E8] rounded-full animate-spin" />
-              <p className="text-xs text-[#5F6368]">Cargando métricas y registro de actividades...</p>
+              <p className="text-xs text-[#5F6368]">
+                {tr(
+                  'Cargando métricas y registro de actividades...',
+                  'Loading metrics and activity log...'
+                )}
+              </p>
             </div>
           ) : tracking ? (
             <>
@@ -426,15 +471,16 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                   <div className="absolute top-0 left-0 right-0 h-1 bg-[#4285F4]" />
                   <div className="flex items-center justify-between text-[#5F6368] mb-1.5">
                     <span className="text-[11px] font-semibold uppercase tracking-wider">
-                      Actividades
+                      {tr('Actividades', 'Activities')}
                     </span>
                     <TrendingUp className="w-4 h-4 text-[#1A73E8]" />
                   </div>
                   <div className="text-2xl font-bold text-[#202124]">
-                    {tracking.kpis.totalActivities.toLocaleString()}
+                    {tracking.kpis.totalActivities.toLocaleString(locale)}
                   </div>
                   <p className="text-[11px] text-[#5F6368] mt-1">
-                    {tracking.kpis.uniqueLearners.toLocaleString()} colaboradores activos
+                    {tracking.kpis.uniqueLearners.toLocaleString(locale)}{' '}
+                    {tr('colaboradores activos', 'active learners')}
                   </p>
                 </div>
 
@@ -442,15 +488,15 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                   <div className="absolute top-0 left-0 right-0 h-1 bg-[#34A853]" />
                   <div className="flex items-center justify-between text-[#5F6368] mb-1.5">
                     <span className="text-[11px] font-semibold uppercase tracking-wider">
-                      Aprobadas
+                      {tr('Aprobadas', 'Passed')}
                     </span>
                     <CheckCircle2 className="w-4 h-4 text-[#1E8E3E]" />
                   </div>
                   <div className="text-2xl font-bold text-[#137333]">
-                    {tracking.kpis.passedCount.toLocaleString()}
+                    {tracking.kpis.passedCount.toLocaleString(locale)}
                   </div>
                   <p className="text-[11px] text-[#5F6368] mt-1">
-                    {tracking.kpis.passRate}% tasa de aprobación
+                    {tracking.kpis.passRate}% {tr('tasa de aprobación', 'pass rate')}
                   </p>
                 </div>
 
@@ -458,15 +504,20 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                   <div className="absolute top-0 left-0 right-0 h-1 bg-[#FBBC04]" />
                   <div className="flex items-center justify-between text-[#5F6368] mb-1.5">
                     <span className="text-[11px] font-semibold uppercase tracking-wider">
-                      En Curso / Intento
+                      {tr('En Curso / Intento', 'In Progress / Attempted')}
                     </span>
                     <AlertCircle className="w-4 h-4 text-[#E37400]" />
                   </div>
                   <div className="text-2xl font-bold text-[#202124]">
-                    {(tracking.kpis.inProgressCount + tracking.kpis.failedCount).toLocaleString()}
+                    {(tracking.kpis.inProgressCount + tracking.kpis.failedCount).toLocaleString(
+                      locale
+                    )}
                   </div>
                   <p className="text-[11px] text-[#5F6368] mt-1">
-                    {tracking.kpis.inProgressCount} en curso • {tracking.kpis.failedCount} no aprob.
+                    {tracking.kpis.inProgressCount.toLocaleString(locale)}{' '}
+                    {tr('en curso', 'in progress')} •{' '}
+                    {tracking.kpis.failedCount.toLocaleString(locale)}{' '}
+                    {tr('no aprob.', 'not passed')}
                   </p>
                 </div>
 
@@ -474,15 +525,15 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                   <div className="absolute top-0 left-0 right-0 h-1 bg-[#9334E6]" />
                   <div className="flex items-center justify-between text-[#5F6368] mb-1.5">
                     <span className="text-[11px] font-semibold uppercase tracking-wider">
-                      Horas Invertidas
+                      {tr('Horas Invertidas', 'Hours Invested')}
                     </span>
                     <Clock className="w-4 h-4 text-[#9334E6]" />
                   </div>
                   <div className="text-2xl font-bold text-[#202124]">
-                    {tracking.kpis.totalHours.toLocaleString()}h
+                    {tracking.kpis.totalHours.toLocaleString(locale)}h
                   </div>
                   <p className="text-[11px] text-[#5F6368] mt-1">
-                    Tiempo efectivo en plataforma
+                    {tr('Tiempo efectivo en plataforma', 'Effective platform learning time')}
                   </p>
                 </div>
 
@@ -490,7 +541,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                   <div className="absolute top-0 left-0 right-0 h-1 bg-[#EA4335]" />
                   <div className="flex items-center justify-between text-[#5F6368] mb-1.5">
                     <span className="text-[11px] font-semibold uppercase tracking-wider">
-                      Puntaje Promedio
+                      {tr('Puntaje Promedio', 'Average Score')}
                     </span>
                     <Award className="w-4 h-4 text-[#D93025]" />
                   </div>
@@ -498,7 +549,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                     {tracking.kpis.avgScore}%
                   </div>
                   <p className="text-[11px] text-[#5F6368] mt-1">
-                    En evaluaciones calificadas
+                    {tr('En evaluaciones calificadas', 'Across graded assessments')}
                   </p>
                 </div>
               </div>
@@ -507,10 +558,16 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div className="lg:col-span-2 google-card p-6">
                   <h3 className="text-sm font-bold text-[#202124] mb-1">
-                    Evolución de Actividades Iniciadas vs. Aprobadas
+                    {tr(
+                      'Evolución de Actividades Iniciadas vs. Aprobadas',
+                      'Started vs. Passed Activity Trend'
+                    )}
                   </h3>
                   <p className="text-xs text-[#5F6368] mb-4">
-                    Ritmo histórico de participación y acreditación bajo los filtros seleccionados
+                    {tr(
+                      'Ritmo histórico de participación y acreditación bajo los filtros seleccionados',
+                      'Historical participation and completion pace under the selected filters'
+                    )}
                   </p>
                   <div className="h-[250px]">
                     <ResponsiveContainer width="100%" height="100%">
@@ -533,7 +590,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                         <Area
                           type="monotone"
                           dataKey="started"
-                          name="Iniciadas"
+                          name={tr('Iniciadas', 'Started')}
                           stroke="#1A73E8"
                           strokeWidth={2}
                           fill="url(#trkStarted)"
@@ -541,7 +598,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                         <Area
                           type="monotone"
                           dataKey="passed"
-                          name="Aprobadas"
+                          name={tr('Aprobadas', 'Passed')}
                           stroke="#1E8E3E"
                           strokeWidth={2}
                           fill="url(#trkPassed)"
@@ -553,17 +610,20 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
 
                 <div className="google-card p-6">
                   <h3 className="text-sm font-bold text-[#202124] mb-1">
-                    Cumplimiento por Formato
+                    {tr('Cumplimiento por Formato', 'Completion by Format')}
                   </h3>
                   <p className="text-xs text-[#5F6368] mb-4">
-                    Laboratorios, cursos, rutas e insignias
+                    {tr(
+                      'Laboratorios, cursos, rutas e insignias',
+                      'Hands-on labs, courses, paths, and skill badges'
+                    )}
                   </p>
                   <div className="h-[250px]">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart
                         data={tracking.byType.map((t) => ({
                           ...t,
-                          typeEs: translateLabel(t.type),
+                          typeLabel: tLabel(t.type),
                         }))}
                         layout="vertical"
                       >
@@ -571,7 +631,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                         <XAxis type="number" tick={{ fontSize: 11, fill: '#5F6368' }} />
                         <YAxis
                           type="category"
-                          dataKey="typeEs"
+                          dataKey="typeLabel"
                           width={95}
                           tick={{ fontSize: 11, fill: '#3C4043' }}
                         />
@@ -579,14 +639,14 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                         <Legend wrapperStyle={{ fontSize: '11px' }} />
                         <Bar
                           dataKey="passed"
-                          name="Aprobadas"
+                          name={tr('Aprobadas', 'Passed')}
                           stackId="a"
                           fill="#34A853"
                           radius={[0, 4, 4, 0]}
                         />
                         <Bar
                           dataKey="inProgressOrFailed"
-                          name="En Curso / Intento"
+                          name={tr('En Curso / Intento', 'In Progress / Attempted')}
                           stackId="a"
                           fill="#FBBC04"
                           radius={[0, 4, 4, 0]}
@@ -602,11 +662,16 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-bold text-[#202124]">
-                      Sábana Interactiva de Actividades con Deep-Links Directos
+                      {tr(
+                        'Sábana Interactiva de Actividades con Deep-Links Directos',
+                        'Interactive Activity Ledger with Direct Deep-Links'
+                      )}
                     </h3>
                     <p className="text-xs text-[#5F6368]">
-                      Mostrando página {tracking.pagination.page} de {tracking.pagination.totalPages}{' '}
-                      ({tracking.pagination.totalFiltered.toLocaleString()} registros encontrados)
+                      {tr('Mostrando página', 'Showing page')} {tracking.pagination.page}{' '}
+                      {tr('de', 'of')} {tracking.pagination.totalPages} (
+                      {tracking.pagination.totalFiltered.toLocaleString(locale)}{' '}
+                      {tr('registros encontrados', 'records found')})
                     </p>
                   </div>
 
@@ -618,7 +683,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#F1F3F4] hover:bg-[#E8EAED] text-xs font-medium disabled:opacity-40 cursor-pointer"
                     >
                       <ChevronLeft className="w-3.5 h-3.5" />
-                      <span>Anterior</span>
+                      <span>{tr('Anterior', 'Previous')}</span>
                     </button>
                     <span className="text-xs font-mono text-[#5F6368]">
                       {tracking.pagination.page} / {tracking.pagination.totalPages}
@@ -631,7 +696,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                       }
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#F1F3F4] hover:bg-[#E8EAED] text-xs font-medium disabled:opacity-40 cursor-pointer"
                     >
-                      <span>Siguiente</span>
+                      <span>{tr('Siguiente', 'Next')}</span>
                       <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -641,14 +706,22 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                   <table className="w-full text-left border-collapse text-xs">
                     <thead className="bg-[#F8FAFD] text-[#5F6368] border-b border-[#E8EAED]">
                       <tr>
-                        <th className="py-3 px-3 font-semibold">Colaborador</th>
-                        <th className="py-3 px-3 font-semibold">Equipo</th>
-                        <th className="py-3 px-3 font-semibold">Módulo / Actividad</th>
-                        <th className="py-3 px-3 font-semibold">Tipo</th>
-                        <th className="py-3 px-3 font-semibold">Estado</th>
-                        <th className="py-3 px-3 font-semibold text-right">Puntaje</th>
-                        <th className="py-3 px-3 font-semibold text-right">Tiempo</th>
-                        <th className="py-3 px-3 font-semibold text-right">Fecha</th>
+                        <th className="py-3 px-3 font-semibold">{tr('Colaborador', 'Learner')}</th>
+                        <th className="py-3 px-3 font-semibold">{tr('Equipo', 'Team')}</th>
+                        <th className="py-3 px-3 font-semibold">
+                          {tr('Módulo / Actividad', 'Module / Activity')}
+                        </th>
+                        <th className="py-3 px-3 font-semibold">{tr('Tipo', 'Type')}</th>
+                        <th className="py-3 px-3 font-semibold">{tr('Estado', 'Status')}</th>
+                        <th className="py-3 px-3 font-semibold text-right">
+                          {tr('Puntaje', 'Score')}
+                        </th>
+                        <th className="py-3 px-3 font-semibold text-right">
+                          {tr('Tiempo', 'Time')}
+                        </th>
+                        <th className="py-3 px-3 font-semibold text-right">
+                          {tr('Fecha', 'Date')}
+                        </th>
                         <th className="py-3 px-3 font-semibold text-right">Google Skills</th>
                       </tr>
                     </thead>
@@ -656,7 +729,10 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                       {tracking.items.length === 0 ? (
                         <tr>
                           <td colSpan={9} className="py-12 text-center text-[#5F6368]">
-                            No se encontraron actividades con los criterios actuales.
+                            {tr(
+                              'No se encontraron actividades con los criterios actuales.',
+                              'No activities matched the current filter criteria.'
+                            )}
                           </td>
                         </tr>
                       ) : (
@@ -677,21 +753,21 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                               </button>
                             </td>
                             <td className="py-2.5 px-3 text-[11px] text-[#3C4043] max-w-[150px] truncate">
-                              {item.team_name}
+                              {tData(item.team_name)}
                             </td>
                             <td className="py-2.5 px-3 max-w-[280px]">
                               <div className="font-semibold text-[#202124] line-clamp-1">
-                                {item.activityName}
+                                {tData(item.activityName)}
                               </div>
                               <div className="text-[10px] text-[#5F6368] line-clamp-1">
                                 {item.parentName
-                                  ? `Ruta: ${item.parentName}`
-                                  : translateLabel(item.category)}
+                                  ? `${tr('Ruta', 'Path')}: ${tData(item.parentName)}`
+                                  : tLabel(item.category)}
                               </div>
                             </td>
                             <td className="py-2.5 px-3">
                               <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#E8F0FE] text-[#1967D2]">
-                                {translateLabel(item.activityType)}
+                                {tLabel(item.activityType)}
                               </span>
                             </td>
                             <td className="py-2.5 px-3">
@@ -704,7 +780,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                                     : 'bg-[#FCE8E6] text-[#C5221F] border-[#FAD2CF]'
                                 }`}
                               >
-                                {item.statusLabel}
+                                {translateActivityStatus(item.statusLabel)}
                               </span>
                             </td>
                             <td className="py-2.5 px-3 text-right font-mono text-[#202124]">
@@ -723,7 +799,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F8FAFD] hover:bg-[#E8F0FE] text-[#1A73E8] border border-[#D2E3FC] text-[10px] font-semibold"
                               >
-                                <span>Abrir</span>
+                                <span>{tr('Abrir', 'Open')}</span>
                                 <ExternalLink className="w-3 h-3" />
                               </a>
                             </td>
@@ -748,7 +824,10 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
             <div className="google-card p-16 flex flex-col items-center justify-center space-y-3">
               <div className="w-10 h-10 border-4 border-[#F3E8FD] border-t-[#9334E6] rounded-full animate-spin" />
               <p className="text-xs text-[#5F6368]">
-                Cruzando actividades oficiales contra los módulos de tus rutas curriculares...
+                {tr(
+                  'Cruzando actividades oficiales contra los módulos de tus rutas curriculares...',
+                  'Cross-referencing official activities against your curriculum path modules...'
+                )}
               </p>
             </div>
           ) : compliancePlans.length === 0 || !activeCompliancePlan ? (
@@ -756,10 +835,18 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
               <Wand2 className="w-10 h-10 text-[#9334E6] mx-auto" />
               <div>
                 <h3 className="text-base font-bold text-[#202124]">
-                  Aún no hay rutas curriculares activas para dar seguimiento
+                  {tr(
+                    'Aún no hay rutas curriculares activas para dar seguimiento',
+                    'No active learning paths to track yet'
+                  )}
                 </h3>
                 <p className="text-xs text-[#5F6368] mt-1 max-w-lg mx-auto">
-                  Diseña una ruta en <strong>Rutas con IA</strong> y empújala a un equipo o cohorte para medir automáticamente el porcentaje de avance semana por semana y alumno por alumno.
+                  {tr('Diseña una ruta en ', 'Design a learning path in ')}
+                  <strong>{tr('Rutas con IA', 'AI Learning Paths')}</strong>
+                  {tr(
+                    ' y empújala a un equipo o cohorte para medir automáticamente el porcentaje de avance semana por semana y alumno por alumno.',
+                    ' and deploy it to a team or cohort to automatically measure week-by-week and learner-by-learner completion.'
+                  )}
                 </p>
               </div>
               <button
@@ -768,7 +855,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-[#1A73E8] to-[#9334E6] text-white text-xs font-semibold cursor-pointer"
               >
                 <Wand2 className="w-4 h-4" />
-                <span>Ir a Diseñador de Rutas con IA</span>
+                <span>{tr('Ir a Diseñador de Rutas con IA', 'Go to AI Learning Path Builder')}</span>
               </button>
             </div>
           ) : (
@@ -777,7 +864,10 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
               <div className="google-card p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex-1">
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-[#5F6368] mb-1.5">
-                    Ruta / Cohorte Bajo Seguimiento Automático
+                    {tr(
+                      'Ruta / Cohorte Bajo Seguimiento Automático',
+                      'Path / Cohort Under Automated Tracking'
+                    )}
                   </label>
                   <select
                     value={activeCompliancePlan.planId}
@@ -786,7 +876,8 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                   >
                     {compliancePlans.map((p) => (
                       <option key={p.planId} value={p.planId}>
-                        {p.targetRole} — Cohorte: {p.team_name} ({p.overallCompletionPct}% avance)
+                        {tData(p.targetRole)} — {tr('Cohorte', 'Cohort')}: {tData(p.team_name)} (
+                        {p.overallCompletionPct}% {tr('avance', 'complete')})
                       </option>
                     ))}
                   </select>
@@ -795,7 +886,8 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                 <div className="flex flex-wrap items-center gap-2">
                   {activeCompliancePlan.deployedTeamSlug && (
                     <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-[#E6F4EA] text-[#137333] border border-[#CEEAD6]">
-                      Cohorte vinculada: {activeCompliancePlan.deployedTeamSlug}
+                      {tr('Cohorte vinculada', 'Linked cohort')}:{' '}
+                      {activeCompliancePlan.deployedTeamSlug}
                     </span>
                   )}
                   <button
@@ -804,7 +896,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#F3E8FD] hover:bg-[#E9D2FD] text-[#7627BB] text-xs font-semibold border border-[#D7AEFB] cursor-pointer"
                   >
                     <Wand2 className="w-3.5 h-3.5" />
-                    <span>Gestionar o Empujar Ruta</span>
+                    <span>{tr('Gestionar o Empujar Ruta', 'Manage or Deploy Path')}</span>
                   </button>
                 </div>
               </div>
@@ -814,7 +906,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                 <div className="google-card p-5 relative overflow-hidden">
                   <div className="absolute top-0 left-0 right-0 h-1 bg-[#9334E6]" />
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5F6368]">
-                    Cumplimiento Global
+                    {tr('Cumplimiento Global', 'Overall Compliance')}
                   </span>
                   <div className="text-3xl font-bold text-[#202124] mt-1">
                     {activeCompliancePlan.overallCompletionPct}%
@@ -830,53 +922,57 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                 <div className="google-card p-5 relative overflow-hidden">
                   <div className="absolute top-0 left-0 right-0 h-1 bg-[#4285F4]" />
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5F6368]">
-                    Alumnos en Cohorte
+                    {tr('Alumnos en Cohorte', 'Cohort Learners')}
                   </span>
                   <div className="text-3xl font-bold text-[#202124] mt-1">
-                    {activeCompliancePlan.targetLearnersCount}
+                    {activeCompliancePlan.targetLearnersCount.toLocaleString(locale)}
                   </div>
                   <p className="text-[11px] text-[#5F6368] mt-1 truncate">
-                    {activeCompliancePlan.team_name}
+                    {tData(activeCompliancePlan.team_name)}
                   </p>
                 </div>
 
                 <div className="google-card p-5 relative overflow-hidden">
                   <div className="absolute top-0 left-0 right-0 h-1 bg-[#34A853]" />
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5F6368]">
-                    Ruta 100% Completada
+                    {tr('Ruta 100% Completada', '100% Path Completed')}
                   </span>
                   <div className="text-3xl font-bold text-[#137333] mt-1">
-                    {activeCompliancePlan.completedLearnersCount}
+                    {activeCompliancePlan.completedLearnersCount.toLocaleString(locale)}
                   </div>
                   <p className="text-[11px] text-[#5F6368] mt-1">
-                    Los {activeCompliancePlan.totalModules} módulos aprobados
+                    {tr(
+                      `Los ${activeCompliancePlan.totalModules} módulos aprobados`,
+                      `All ${activeCompliancePlan.totalModules} modules passed`
+                    )}
                   </p>
                 </div>
 
                 <div className="google-card p-5 relative overflow-hidden">
                   <div className="absolute top-0 left-0 right-0 h-1 bg-[#FBBC04]" />
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5F6368]">
-                    En Progreso vs. 0%
+                    {tr('En Progreso vs. 0%', 'In Progress vs. 0%')}
                   </span>
                   <div className="text-3xl font-bold text-[#202124] mt-1">
-                    {activeCompliancePlan.inProgressLearnersCount}
+                    {activeCompliancePlan.inProgressLearnersCount.toLocaleString(locale)}
                   </div>
                   <p className="text-[11px] text-[#5F6368] mt-1">
-                    {activeCompliancePlan.notStartedLearnersCount} alumnos sin iniciar
+                    {activeCompliancePlan.notStartedLearnersCount.toLocaleString(locale)}{' '}
+                    {tr('alumnos sin iniciar', 'learners not started')}
                   </p>
                 </div>
 
                 <div className="google-card p-5 relative overflow-hidden">
                   <div className="absolute top-0 left-0 right-0 h-1 bg-[#12B5CB]" />
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5F6368]">
-                    Horas en la Ruta
+                    {tr('Horas en la Ruta', 'Hours in Path')}
                   </span>
                   <div className="text-3xl font-bold text-[#202124] mt-1">
-                    {activeCompliancePlan.totalHoursInvested}h
+                    {activeCompliancePlan.totalHoursInvested.toLocaleString(locale)}h
                   </div>
                   <p className="text-[11px] text-[#5F6368] mt-1">
-                    {activeCompliancePlan.weeksCount} semanas • {activeCompliancePlan.totalModules}{' '}
-                    módulos
+                    {activeCompliancePlan.weeksCount} {tr('semanas', 'weeks')} •{' '}
+                    {activeCompliancePlan.totalModules} {tr('módulos', 'modules')}
                   </p>
                 </div>
               </div>
@@ -885,10 +981,16 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
               <div className="google-card p-6 space-y-5">
                 <div>
                   <h3 className="text-base font-bold text-[#202124]">
-                    Avance por Semana y Ejecución Directa con Deep-Links
+                    {tr(
+                      'Avance por Semana y Ejecución Directa con Deep-Links',
+                      'Weekly Progress & Direct Deep-Link Execution'
+                    )}
                   </h3>
                   <p className="text-xs text-[#5F6368]">
-                    Haz clic en cualquier laboratorio o curso para lanzarlo directamente en Google Skills.
+                    {tr(
+                      'Haz clic en cualquier laboratorio o curso para lanzarlo directamente en Google Skills.',
+                      'Click any hands-on lab or course to launch it directly in Google Skills.'
+                    )}
                   </p>
                 </div>
 
@@ -901,14 +1003,15 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5">
                           <span className="w-7 h-7 rounded-xl bg-[#F3E8FD] text-[#7627BB] border border-[#D7AEFB] font-bold text-xs flex items-center justify-center">
-                            S{week.weekNumber}
+                            {tr('S', 'W')}
+                            {week.weekNumber}
                           </span>
                           <div>
                             <h4 className="text-sm font-bold text-[#202124]">
-                              Semana {week.weekNumber}: {week.theme}
+                              {tr('Semana', 'Week')} {week.weekNumber}: {tData(week.theme)}
                             </h4>
                             <span className="text-[11px] text-[#5F6368]">
-                              {week.totalMinutes} min estimados
+                              {week.totalMinutes} {tr('min estimados', 'est. min')}
                             </span>
                           </div>
                         </div>
@@ -935,16 +1038,16 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                             <div>
                               <div className="flex items-center justify-between gap-2 mb-1">
                                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#E8F0FE] text-[#1967D2]">
-                                  {translateLabel(mod.content_type)}
+                                  {tLabel(mod.content_type)}
                                 </span>
                                 <span className="text-[10px] font-mono text-[#5F6368]">
                                   {mod.completedLearnersCount}/
-                                  {activeCompliancePlan.targetLearnersCount} aprobados (
-                                  {mod.completionRatePct}%)
+                                  {activeCompliancePlan.targetLearnersCount}{' '}
+                                  {tr('aprobados', 'passed')} ({mod.completionRatePct}%)
                                 </span>
                               </div>
                               <h5 className="text-xs font-semibold text-[#202124] line-clamp-2">
-                                {mod.name}
+                                {tData(mod.name)}
                               </h5>
                               <div className="w-full h-1.5 bg-[#F1F3F4] rounded-full mt-2 overflow-hidden">
                                 <div
@@ -956,7 +1059,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
 
                             <div className="pt-2 border-t border-[#E8EAED] flex items-center justify-between text-[10px]">
                               <span className="text-[#5F6368]">
-                                {translateLabel(mod.level)} • {mod.estimatedMinutes} min
+                                {tLabel(mod.level)} • {mod.estimatedMinutes} min
                               </span>
                               <a
                                 href={mod.url}
@@ -964,7 +1067,9 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E8F0FE] hover:bg-[#D2E3FC] text-[#174EA6] font-semibold"
                               >
-                                <span>Iniciar en Google Skills</span>
+                                <span>
+                                  {tr('Iniciar en Google Skills', 'Launch in Google Skills')}
+                                </span>
                                 <ExternalLink className="w-3 h-3" />
                               </a>
                             </div>
@@ -981,10 +1086,17 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                   <div>
                     <h3 className="text-base font-bold text-[#202124]">
-                      Seguimiento Individual de Alumnos en la Ruta ({filteredPlanLearners.length})
+                      {tr(
+                        'Seguimiento Individual de Alumnos en la Ruta',
+                        'Individual Learner Path Tracking'
+                      )}{' '}
+                      ({filteredPlanLearners.length})
                     </h3>
                     <p className="text-xs text-[#5F6368]">
-                      Cruce automático de módulos aprobados en Google Skills por cada integrante de la cohorte.
+                      {tr(
+                        'Cruce automático de módulos aprobados en Google Skills por cada integrante de la cohorte.',
+                        'Automated cross-check of passed Google Skills modules for every cohort member.'
+                      )}
                     </p>
                   </div>
 
@@ -995,7 +1107,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                         type="text"
                         value={learnerSearch}
                         onChange={(e) => setLearnerSearch(e.target.value)}
-                        placeholder="Filtrar alumno..."
+                        placeholder={tr('Filtrar alumno...', 'Filter learner...')}
                         className="bg-[#F8FAFD] border border-[#DADCE0] rounded-full pl-8 pr-3 py-1.5 text-xs text-[#202124] focus:outline-none focus:border-[#1A73E8]"
                       />
                     </div>
@@ -1013,7 +1125,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                             : 'bg-white text-[#5F6368] border-[#DADCE0] hover:bg-[#F1F3F4]'
                         }`}
                       >
-                        {st === 'all' ? 'Todos' : st}
+                        {translateLearnerStage(st)}
                       </button>
                     ))}
                   </div>
@@ -1023,20 +1135,31 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                   <table className="w-full text-left border-collapse text-xs">
                     <thead className="bg-[#F8FAFD] text-[#5F6368] sticky top-0 z-10 border-b border-[#E8EAED]">
                       <tr>
-                        <th className="py-2.5 px-3 font-semibold">Alumno</th>
-                        <th className="py-2.5 px-3 font-semibold">Licencia</th>
-                        <th className="py-2.5 px-3 font-semibold">Etapa</th>
-                        <th className="py-2.5 px-3 font-semibold">Avance en Ruta</th>
-                        <th className="py-2.5 px-3 font-semibold text-right">Módulos</th>
-                        <th className="py-2.5 px-3 font-semibold text-right">Horas</th>
-                        <th className="py-2.5 px-3 font-semibold text-right">Última Act.</th>
+                        <th className="py-2.5 px-3 font-semibold">{tr('Alumno', 'Learner')}</th>
+                        <th className="py-2.5 px-3 font-semibold">{tr('Licencia', 'License')}</th>
+                        <th className="py-2.5 px-3 font-semibold">{tr('Etapa', 'Stage')}</th>
+                        <th className="py-2.5 px-3 font-semibold">
+                          {tr('Avance en Ruta', 'Path Progress')}
+                        </th>
+                        <th className="py-2.5 px-3 font-semibold text-right">
+                          {tr('Módulos', 'Modules')}
+                        </th>
+                        <th className="py-2.5 px-3 font-semibold text-right">
+                          {tr('Horas', 'Hours')}
+                        </th>
+                        <th className="py-2.5 px-3 font-semibold text-right">
+                          {tr('Última Act.', 'Last Activity')}
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E8EAED] bg-white">
                       {filteredPlanLearners.length === 0 ? (
                         <tr>
                           <td colSpan={7} className="py-10 text-center text-[#5F6368]">
-                            Ningún alumno coincide con el filtro seleccionado.
+                            {tr(
+                              'Ningún alumno coincide con el filtro seleccionado.',
+                              'No learners match the selected filter.'
+                            )}
                           </td>
                         </tr>
                       ) : (
@@ -1065,7 +1188,11 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                                     : 'bg-[#FEF7E0] text-[#B06000]'
                                 }`}
                               >
-                                {l.licenseStatus === 'active' ? 'Activa' : 'Pendiente'}
+                                {l.licenseStatus === 'active'
+                                  ? tr('Activa', 'Active')
+                                  : l.licenseStatus === 'revoked'
+                                  ? tr('Revocada', 'Revoked')
+                                  : tr('Pendiente', 'Pending')}
                               </span>
                             </td>
                             <td className="py-2.5 px-3">
@@ -1080,7 +1207,7 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                                     : 'bg-[#F1F3F4] text-[#5F6368] border-[#DADCE0]'
                                 }`}
                               >
-                                {l.statusLabel}
+                                {translateLearnerStage(l.statusLabel)}
                               </span>
                             </td>
                             <td className="py-2.5 px-3 min-w-[160px]">

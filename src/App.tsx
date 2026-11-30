@@ -22,6 +22,7 @@ import { HelpCenterModal } from './components/HelpCenterModal';
 import { AdminOperationsDashboard } from './components/AdminOperationsDashboard';
 import { ActivityTrackingDashboard } from './components/ActivityTrackingDashboard';
 import { ApiConnectorsDashboard } from './components/ApiConnectorsDashboard';
+import { useLanguage } from './contexts/LanguageContext';
 import {
   OverallStats,
   TeamStats,
@@ -73,6 +74,7 @@ function getInitialTab(): ActiveTab {
 }
 
 export const App: React.FC = () => {
+  const { tr } = useLanguage();
   const [activeTab, setActiveTabState] = useState<ActiveTab>(getInitialTab);
 
   const setActiveTab = (tab: ActiveTab) => {
@@ -480,11 +482,17 @@ export const App: React.FC = () => {
             <GoogleSkillsLogo showSubtitle={false} compact />
             <span className="hidden md:inline text-[#DADCE0]">|</span>
             <span className="hidden md:inline text-[#5F6368]">
-              Suite Integral de Analítica, Talento e Inteligencia LXP
+              {tr(
+                'Suite Integral de Analítica, Talento e Inteligencia LXP',
+                'Enterprise Analytics, Talent & LXP Intelligence Suite'
+              )}
             </span>
           </div>
           <p className="font-mono text-[11px] text-[#5F6368] bg-[#F1F3F4] px-3 py-1 rounded-full border border-[#E8EAED]">
-            18 Módulos Activos • Google Skills API v2 • MCP & OpenAPI 3.0 • Google Gemini AI
+            {tr(
+              '18 Módulos Activos • Google Skills API v2 • MCP & OpenAPI 3.0 • Google Gemini AI',
+              '18 Active Modules • Google Skills API v2 • MCP & OpenAPI 3.0 • Google Gemini AI'
+            )}
           </p>
         </div>
       </footer>

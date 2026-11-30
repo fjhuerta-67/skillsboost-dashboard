@@ -1,4 +1,5 @@
 import React from 'react';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface GoogleSkillsLogoProps {
   showSubtitle?: boolean;
@@ -94,6 +95,7 @@ export const GoogleSkillsLogo: React.FC<GoogleSkillsLogoProps> = ({
   showSubtitle = true,
   compact = false,
 }) => {
+  const { tr } = useLanguage();
   return (
     <div className="flex items-center gap-3.5 select-none">
       {/* Custom 4-Color Google Education Emblem */}
@@ -106,7 +108,7 @@ export const GoogleSkillsLogo: React.FC<GoogleSkillsLogoProps> = ({
         <GoogleEducationMark className={compact ? 'w-6 h-6' : 'w-8 h-8'} />
       </div>
 
-      {/* Official Google Lockup + Skills for Organizations v1.0 */}
+      {/* Official Google Lockup + Skills for Organizations */}
       <div>
         <div className="flex flex-wrap items-center gap-2">
           <h1
@@ -127,13 +129,16 @@ export const GoogleSkillsLogo: React.FC<GoogleSkillsLogoProps> = ({
           </h1>
 
           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#E8F0FE] text-[#1967D2] border border-[#D2E3FC]">
-            v1.1
+            v1.4
           </span>
         </div>
 
         {showSubtitle && (
           <p className="text-xs text-[#5F6368] mt-0.5">
-            Inteligencia de Capacitación, Analítica de Equipos y Desarrollo de Talento
+            {tr(
+              'Inteligencia de Capacitación, Analítica de Equipos y Desarrollo de Talento',
+              'Learning Intelligence, Team Analytics & Cloud Talent Acceleration'
+            )}
           </p>
         )}
       </div>

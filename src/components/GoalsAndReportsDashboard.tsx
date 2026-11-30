@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { GoalsAndOkrsResponse, TeamStats } from '../types';
-import { translateLabel } from '../lib/i18n';
+import { useLanguage } from '../contexts/LanguageContext';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import {
   Target,
@@ -39,6 +39,7 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
   onRefreshGoals,
   geminiModel,
 }) => {
+  const { lang, locale, tr, tLabel, tData } = useLanguage();
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState('');
   const [teamSlug, setTeamSlug] = useState('org-all');
@@ -80,7 +81,7 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
         onRefreshGoals();
       }
     } catch (err) {
-      console.error('Error guardando OKR:', err);
+      console.error('Error saving OKR:', err);
     } finally {
       setSavingGoal(false);
     }
@@ -96,7 +97,7 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
         onRefreshGoals();
       }
     } catch (err) {
-      console.error('Error eliminando OKR:', err);
+      console.error('Error deleting OKR:', err);
     }
   };
 
@@ -105,6 +106,8 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
     try {
       const res = await fetch('/api/ai/executive-report', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lang }),
       });
       const data = await res.json();
       if (data.ok) {
@@ -112,7 +115,7 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
         setReportGeneratedAt(data.generatedAt);
       }
     } catch (err) {
-      console.error('Error generando resumen ejecutivo:', err);
+      console.error('Error generating executive summary:', err);
     } finally {
       setGeneratingReport(false);
     }
@@ -130,7 +133,10 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
       <div className="flex flex-col items-center justify-center min-h-[450px] space-y-4">
         <div className="w-12 h-12 border-4 border-[#E8F0FE] border-t-[#1A73E8] rounded-full animate-spin" />
         <p className="text-[#5F6368] text-sm font-medium">
-          Cargando planificador de OKRs y módulo de reportes ejecutivos...
+          {tr(
+            'Cargando planificador de OKRs y módulo de reportes ejecutivos...',
+            'Loading OKR planner and executive reporting hub...'
+          )}
         </p>
       </div>
     );
@@ -142,31 +148,40 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
       <div className="google-card p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-l-4 border-l-[#4285F4]">
         <div>
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#1967D2] bg-[#E8F0FE] px-2.5 py-0.5 rounded-full">
-            Planeación Operativa y Dirección
+            {tr(
+              'Planeación Operativa y Dirección',
+              'Operational Planning & Executive Reporting'
+            )}
           </span>
           <h2 className="text-xl font-bold text-[#202124] mt-2">
-            Metas Trimestrales (OKRs) y Centro de Reportes Ejecutivos
+            {tr(
+              'Metas Trimestrales (OKRs) y Centro de Reportes Ejecutivos',
+              'Quarterly Goals (OKRs) & Executive Reporting Center'
+            )}
           </h2>
           <p className="text-xs text-[#5F6368] mt-1">
-            Define objetivos medibles por equipo, exporta sábanas oficiales en CSV y genera informes mensuales con {geminiModel}.
+            {tr(
+              `Define objetivos medibles por equipo, exporta sábanas oficiales en CSV y genera informes mensuales con ${geminiModel}.`,
+              `Define measurable team objectives, export official CSV datasets, and generate monthly executive briefings with ${geminiModel}.`
+            )}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <a
-            href="/api/export/csv?type=activities"
+            href={`/api/export/csv?type=activities&lang=${lang}`}
             className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-full bg-white hover:bg-[#F8FAFD] text-[#3C4043] border border-[#DADCE0] text-xs font-medium transition-all shadow-2xs"
           >
             <Download className="w-3.5 h-3.5 text-[#1A73E8]" />
-            <span>CSV Actividades</span>
+            <span>{tr('CSV Actividades', 'Activities CSV')}</span>
           </a>
 
           <a
-            href="/api/export/csv?type=adoption"
+            href={`/api/export/csv?type=adoption&lang=${lang}`}
             className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-full bg-white hover:bg-[#F8FAFD] text-[#3C4043] border border-[#DADCE0] text-xs font-medium transition-all shadow-2xs"
           >
             <Download className="w-3.5 h-3.5 text-[#1E8E3E]" />
-            <span>CSV Adopción Licencias</span>
+            <span>{tr('CSV Adopción Licencias', 'License Adoption CSV')}</span>
           </a>
 
           <button
@@ -174,7 +189,7 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
             className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-full bg-white hover:bg-[#F8FAFD] text-[#3C4043] border border-[#DADCE0] text-xs font-medium transition-all shadow-2xs cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5 text-[#9334E6]" />
-            <span>Imprimir / PDF</span>
+            <span>{tr('Imprimir / PDF', 'Print / PDF')}</span>
           </button>
 
           <button
@@ -182,7 +197,7 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
             className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] text-white text-xs font-semibold transition-all shadow-sm cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>Nueva Meta OKR</span>
+            <span>{tr('Nueva Meta OKR', 'New OKR Goal')}</span>
           </button>
         </div>
       </div>
@@ -195,18 +210,24 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
         >
           <h3 className="text-sm font-bold text-[#202124] flex items-center gap-2">
             <Target className="w-4 h-4 text-[#1A73E8]" />
-            Configurar Nuevo Objetivo Trimestral (OKR)
+            {tr(
+              'Configurar Nuevo Objetivo Trimestral (OKR)',
+              'Configure New Quarterly Objective (OKR)'
+            )}
           </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="md:col-span-2">
               <label className="block text-[11px] font-semibold text-[#3C4043] mb-1">
-                Título del Objetivo
+                {tr('Título del Objetivo', 'Objective Title')}
               </label>
               <input
                 type="text"
                 required
-                placeholder="Ej. Certificar al 80% de Arquitectura en IA Generativa"
+                placeholder={tr(
+                  'Ej. Certificar al 80% de Arquitectura en IA Generativa',
+                  'e.g., Certify 80% of Cloud Architecture in Generative AI'
+                )}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 className="w-full bg-white border border-[#DADCE0] rounded-xl px-3.5 py-2 text-xs text-[#202124] focus:outline-none focus:border-[#1A73E8] focus:ring-2 focus:ring-[#E8F0FE]"
@@ -215,7 +236,7 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
 
             <div>
               <label className="block text-[11px] font-semibold text-[#3C4043] mb-1">
-                Trimestre / Periodo
+                {tr('Trimestre / Periodo', 'Quarter / Period')}
               </label>
               <input
                 type="text"
@@ -227,17 +248,19 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
 
             <div>
               <label className="block text-[11px] font-semibold text-[#3C4043] mb-1">
-                Alcance (Organización o Equipo)
+                {tr('Alcance (Organización o Equipo)', 'Scope (Organization or Team)')}
               </label>
               <select
                 value={teamSlug}
                 onChange={(e) => setTeamSlug(e.target.value)}
                 className="w-full bg-white border border-[#DADCE0] rounded-xl px-3 py-2 text-xs text-[#202124] focus:outline-none focus:border-[#1A73E8] focus:ring-2 focus:ring-[#E8F0FE]"
               >
-                <option value="org-all">Toda la Organización</option>
+                <option value="org-all">
+                  {tr('Toda la Organización', 'Entire Organization')}
+                </option>
                 {teams.map((t) => (
                   <option key={t.team_slug} value={t.team_slug}>
-                    {t.name} ({t.member_count} miembros)
+                    {tData(t.name)} ({t.member_count} {tr('miembros', 'members')})
                   </option>
                 ))}
               </select>
@@ -245,7 +268,7 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
 
             <div>
               <label className="block text-[11px] font-semibold text-[#3C4043] mb-1">
-                Meta: Horas Promedio / Persona
+                {tr('Meta: Horas Promedio / Persona', 'Target: Avg. Hours / Learner')}
               </label>
               <input
                 type="number"
@@ -259,7 +282,7 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
 
             <div>
               <label className="block text-[11px] font-semibold text-[#3C4043] mb-1">
-                Meta: % Adopción Activa
+                {tr('Meta: % Adopción Activa', 'Target: % Active Adoption')}
               </label>
               <input
                 type="number"
@@ -273,17 +296,19 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
 
             <div>
               <label className="block text-[11px] font-semibold text-[#3C4043] mb-1">
-                Dominio Prioritario (Opcional)
+                {tr('Dominio Prioritario (Opcional)', 'Priority Domain (Optional)')}
               </label>
               <select
                 value={targetCategory}
                 onChange={(e) => setTargetCategory(e.target.value)}
                 className="w-full bg-white border border-[#DADCE0] rounded-xl px-3 py-2 text-xs text-[#202124] focus:outline-none focus:border-[#1A73E8] focus:ring-2 focus:ring-[#E8F0FE]"
               >
-                <option value="">Sin dominio específico</option>
+                <option value="">
+                  {tr('Sin dominio específico', 'No specific domain')}
+                </option>
                 {CATEGORIES.filter(Boolean).map((c) => (
                   <option key={c} value={c}>
-                    {translateLabel(c)}
+                    {tLabel(c)}
                   </option>
                 ))}
               </select>
@@ -292,7 +317,10 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
             {targetCategory && (
               <div>
                 <label className="block text-[11px] font-semibold text-[#3C4043] mb-1">
-                  Meta Módulos Completados en Dominio
+                  {tr(
+                    'Meta Módulos Completados en Dominio',
+                    'Target Completed Modules in Domain'
+                  )}
                 </label>
                 <input
                   type="number"
@@ -312,14 +340,14 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
               onClick={() => setShowForm(false)}
               className="px-4 py-1.5 rounded-full bg-white border border-[#DADCE0] text-[#5F6368] text-xs hover:bg-[#F1F3F4] cursor-pointer"
             >
-              Cancelar
+              {tr('Cancelar', 'Cancel')}
             </button>
             <button
               type="submit"
               disabled={savingGoal}
               className="px-5 py-1.5 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
             >
-              {savingGoal ? 'Guardando...' : 'Guardar OKR'}
+              {savingGoal ? tr('Guardando...', 'Saving...') : tr('Guardar OKR', 'Save OKR')}
             </button>
           </div>
         </form>
@@ -330,6 +358,16 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
         {goalsData.goals.map((item, idx) => {
           const { config } = item;
           const topBars = ['#4285F4', '#34A853', '#FBBC04', '#EA4335'];
+          const statusStr = String(item.status);
+          const badgeClass =
+            statusStr === 'Cumplido' || statusStr === 'Achieved'
+              ? 'bg-[#E6F4EA] text-[#137333] border-[#CEEAD6]'
+              : statusStr === 'En Camino' || statusStr === 'On Track'
+              ? 'bg-[#E8F0FE] text-[#1967D2] border-[#D2E3FC]'
+              : statusStr === 'En Riesgo' || statusStr === 'At Risk'
+              ? 'bg-[#FEF7E0] text-[#B06000] border-[#FEEFC3]'
+              : 'bg-[#FCE8E6] text-[#C5221F] border-[#FAD2CF]';
+
           return (
             <div
               key={config.id}
@@ -346,23 +384,15 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
                       {config.quarterLabel}
                     </span>
                     <span
-                      className={`ml-2 text-[10px] font-semibold px-2.5 py-0.5 rounded-full border ${
-                        item.status === 'Cumplido'
-                          ? 'bg-[#E6F4EA] text-[#137333] border-[#CEEAD6]'
-                          : item.status === 'En Camino'
-                          ? 'bg-[#E8F0FE] text-[#1967D2] border-[#D2E3FC]'
-                          : item.status === 'En Riesgo'
-                          ? 'bg-[#FEF7E0] text-[#B06000] border-[#FEEFC3]'
-                          : 'bg-[#FCE8E6] text-[#C5221F] border-[#FAD2CF]'
-                      }`}
+                      className={`ml-2 text-[10px] font-semibold px-2.5 py-0.5 rounded-full border ${badgeClass}`}
                     >
-                      {item.status}
+                      {tData(item.status)}
                     </span>
                   </div>
 
                   <button
                     onClick={() => handleDeleteGoal(config.id)}
-                    title="Eliminar meta"
+                    title={tr('Eliminar meta', 'Delete goal')}
                     className="text-[#5F6368] hover:text-[#D93025] transition-colors p-1 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -370,11 +400,12 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
                 </div>
 
                 <h3 className="text-sm font-bold text-[#202124] mt-2.5 leading-snug">
-                  {config.title}
+                  {tData(config.title)}
                 </h3>
                 <p className="text-[11px] text-[#5F6368] mt-0.5">
-                  Alcance: <span className="text-[#202124] font-semibold">{item.team_name}</span> (
-                  {item.member_count} integrantes)
+                  {tr('Alcance:', 'Scope:')}{' '}
+                  <span className="text-[#202124] font-semibold">{tData(item.team_name)}</span> (
+                  {item.member_count.toLocaleString(locale)} {tr('integrantes', 'members')})
                 </p>
               </div>
 
@@ -383,7 +414,9 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
                 {/* KR 1: Hours */}
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-[#5F6368]">KR1: Horas / Persona</span>
+                    <span className="text-[#5F6368]">
+                      {tr('KR1: Horas / Persona', 'KR1: Hours / Learner')}
+                    </span>
                     <span className="font-mono font-semibold text-[#202124]">
                       {item.currentHoursPerMember} / {config.targetHoursPerMember}h (
                       {item.hoursProgressPct}%)
@@ -400,7 +433,9 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
                 {/* KR 2: Adoption */}
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-[#5F6368]">KR2: Participación Activa</span>
+                    <span className="text-[#5F6368]">
+                      {tr('KR2: Participación Activa', 'KR2: Active Participation')}
+                    </span>
                     <span className="font-mono font-semibold text-[#202124]">
                       {item.currentAdoptionRate}% / {config.targetAdoptionRate}% (
                       {item.adoptionProgressPct}%)
@@ -419,10 +454,11 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
                       <span className="text-[#5F6368] truncate pr-2">
-                        KR3: {translateLabel(config.targetCategory)}
+                        KR3: {tLabel(config.targetCategory)}
                       </span>
                       <span className="font-mono font-semibold text-[#202124] shrink-0">
-                        {item.currentCategoryCompletions} / {config.targetCategoryCompletions} mód.
+                        {item.currentCategoryCompletions} / {config.targetCategoryCompletions}{' '}
+                        {tr('mód.', 'mod.')}
                       </span>
                     </div>
                     <div className="w-full bg-[#F1F3F4] h-2 rounded-full overflow-hidden">
@@ -438,7 +474,7 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
               {/* Score Footer */}
               <div className="pt-3 border-t border-[#E8EAED] flex items-center justify-between">
                 <span className="text-[11px] uppercase tracking-wider text-[#5F6368] font-bold">
-                  Cumplimiento Global OKR
+                  {tr('Cumplimiento Global OKR', 'Overall OKR Achievement')}
                 </span>
                 <span className="text-xl font-bold text-[#1A73E8] font-mono">
                   {item.overallOkrScore}%
@@ -455,13 +491,24 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
           <div>
             <div className="inline-flex items-center gap-1.5 text-[#7627BB] bg-[#F3E8FD] px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Síntesis Ejecutiva Automatizada ({geminiModel})</span>
+              <span>
+                {tr(
+                  `Síntesis Ejecutiva Automatizada (${geminiModel})`,
+                  `Automated Executive Synthesis (${geminiModel})`
+                )}
+              </span>
             </div>
             <h3 className="text-lg font-bold text-[#202124] mt-1.5">
-              Generador de Reporte Mensual para Dirección y Recursos Humanos
+              {tr(
+                'Generador de Reporte Mensual para Dirección y Recursos Humanos',
+                'Monthly Executive Report Generator for Leadership & HR'
+              )}
             </h3>
             <p className="text-xs text-[#5F6368] mt-0.5">
-              Redacta al instante un informe integral con diagnóstico de ROI de licencias, brechas de habilidades, candidatos a certificación y plan de acción a 30 días.
+              {tr(
+                'Redacta al instante un informe integral con diagnóstico de ROI de licencias, brechas de habilidades, candidatos a certificación y plan de acción a 30 días.',
+                'Instantly draft a comprehensive executive briefing covering license ROI diagnostics, skill gaps, certification candidates, and a 30-day action plan.'
+              )}
             </p>
           </div>
 
@@ -476,7 +523,7 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
                 ) : (
                   <Copy className="w-3.5 h-3.5 text-[#5F6368]" />
                 )}
-                <span>{copied ? 'Copiado' : 'Copiar Markdown'}</span>
+                <span>{copied ? tr('Copiado', 'Copied') : tr('Copiar Markdown', 'Copy Markdown')}</span>
               </button>
             )}
 
@@ -488,10 +535,10 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
               <Sparkles className={`w-4 h-4 ${generatingReport ? 'animate-spin' : ''}`} />
               <span>
                 {generatingReport
-                  ? 'Redactando Informe Ejecutivo...'
+                  ? tr('Redactando Informe Ejecutivo...', 'Drafting Executive Briefing...')
                   : executiveReport
-                  ? 'Regenerar Informe Ejecutivo'
-                  : 'Generar Resumen Ejecutivo con IA'}
+                  ? tr('Regenerar Informe Ejecutivo', 'Regenerate Executive Briefing')
+                  : tr('Generar Resumen Ejecutivo con IA', 'Generate AI Executive Summary')}
               </span>
             </button>
           </div>
@@ -501,7 +548,10 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
           <div className="py-16 flex flex-col items-center justify-center space-y-3">
             <div className="w-10 h-10 border-3 border-[#E8F0FE] border-t-[#1A73E8] rounded-full animate-spin" />
             <p className="text-xs text-[#3C4043] font-medium">
-              {geminiModel} está consolidando licencias, matriz de habilidades, certificaciones y OKRs...
+              {tr(
+                `${geminiModel} está consolidando licencias, matriz de habilidades, certificaciones y OKRs...`,
+                `${geminiModel} is consolidating licenses, skill matrix, certifications, and OKRs...`
+              )}
             </p>
           </div>
         ) : executiveReport ? (
@@ -509,9 +559,14 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
             {reportGeneratedAt && (
               <div className="flex flex-wrap items-center justify-between text-[11px] text-[#5F6368] font-mono pb-3 border-b border-[#E8EAED]">
                 <span className="font-semibold text-[#1967D2]">
-                  DOCUMENTO EJECUTIVO — GOOGLE SKILLS FOR ORGANIZATIONS v1.0
+                  {tr(
+                    'DOCUMENTO EJECUTIVO — GOOGLE SKILLS FOR ORGANIZATIONS v1.0',
+                    'EXECUTIVE BRIEFING — GOOGLE SKILLS FOR ORGANIZATIONS v1.0'
+                  )}
                 </span>
-                <span>Generado: {new Date(reportGeneratedAt).toLocaleString('es-MX')}</span>
+                <span>
+                  {tr('Generado:', 'Generated:')} {new Date(reportGeneratedAt).toLocaleString(locale)}
+                </span>
               </div>
             )}
             <div className="text-xs sm:text-sm text-[#202124] leading-relaxed font-sans">
@@ -522,7 +577,14 @@ export const GoalsAndReportsDashboard: React.FC<GoalsAndReportsDashboardProps> =
           <div className="py-10 text-center text-[#5F6368] text-xs flex flex-col items-center gap-2">
             <FileText className="w-8 h-8 text-[#4285F4]" />
             <span>
-              Haz clic en <strong>"Generar Resumen Ejecutivo con IA"</strong> para crear el informe directivo con las métricas actuales.
+              {tr('Haz clic en ', 'Click ')}
+              <strong>
+                "{tr('Generar Resumen Ejecutivo con IA', 'Generate AI Executive Summary')}"
+              </strong>
+              {tr(
+                ' para crear el informe directivo con las métricas actuales.',
+                ' to create an executive briefing from live organization metrics.'
+              )}
             </span>
           </div>
         )}

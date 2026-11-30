@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { FinanceBaselineStats } from '../types';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   DollarSign,
   TrendingUp,
@@ -18,6 +19,7 @@ export const FinancialSimulator: React.FC<FinancialSimulatorProps> = ({
   baseline,
   isLoading,
 }) => {
+  const { lang, locale, tr, tLabel, tData } = useLanguage();
   const [annualSeatCostUsd, setAnnualSeatCostUsd] = useState<number>(299);
   const [voucherCostUsd, setVoucherCostUsd] = useState<number>(200);
   const [externalHourCostUsd, setExternalHourCostUsd] = useState<number>(120);
@@ -27,7 +29,10 @@ export const FinancialSimulator: React.FC<FinancialSimulatorProps> = ({
       <div className="flex flex-col items-center justify-center min-h-[450px] space-y-4">
         <div className="w-12 h-12 border-4 border-[#E6F4EA] border-t-[#34A853] rounded-full animate-spin" />
         <p className="text-[#5F6368] text-sm font-medium">
-          Consolidando modelo financiero de licencias y certificaciones...
+          {tr(
+            'Consolidando modelo financiero de licencias y certificaciones...',
+            'Consolidating license & certification financial model...'
+          )}
         </p>
       </div>
     );
@@ -52,20 +57,29 @@ export const FinancialSimulator: React.FC<FinancialSimulatorProps> = ({
     (baseline.voucherReadyCandidates + baseline.advancedProgressCandidates) * voucherCostUsd;
 
   const fmtUsd = (val: number) =>
-    `$${val.toLocaleString('en-US', { maximumFractionDigits: 0 })} USD`;
+    `$${val.toLocaleString(locale, { maximumFractionDigits: 0 })} USD`;
 
   return (
     <div className="space-y-8 animate-fadeIn">
       {/* Header */}
       <div className="google-card p-6 border-l-4 border-l-[#34A853]">
         <span className="text-[11px] font-bold uppercase tracking-wider text-[#137333] bg-[#E6F4EA] px-2.5 py-0.5 rounded-full">
-          Planeación Financiera y Presupuesto L&D
+          {tr(
+            'Planeación Financiera y Presupuesto L&D',
+            'Financial Planning & L&D Budget'
+          )}
         </span>
         <h2 className="text-xl font-bold text-[#202124] mt-2">
-          Simulador Financiero de Licencias, ROI y Presupuesto de Vouchers
+          {tr(
+            'Simulador Financiero de Licencias, ROI y Presupuesto de Vouchers',
+            'License Financial Simulator, ROI & Voucher Budget'
+          )}
         </h2>
         <p className="text-xs text-[#5F6368] mt-1">
-          Ajusta los supuestos unitarios para estimar el costo efectivo por hora, el capital subutilizado en asientos inactivos y el presupuesto para certificar al talento listo.
+          {tr(
+            'Ajusta los supuestos unitarios para estimar el costo efectivo por hora, el capital subutilizado en asientos inactivos y el presupuesto para certificar al talento listo.',
+            'Adjust unit assumptions to estimate effective cost per hour, underutilized capital in inactive seats, and exam voucher budget for ready talent.'
+          )}
         </p>
       </div>
 
@@ -73,13 +87,20 @@ export const FinancialSimulator: React.FC<FinancialSimulatorProps> = ({
       <div className="google-card p-6 space-y-4">
         <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#3C4043]">
           <Sliders className="w-4 h-4 text-[#1E8E3E]" />
-          <span>Parámetros Financieros Interactivos (USD)</span>
+          <span>
+            {tr(
+              'Parámetros Financieros Interactivos (USD)',
+              'Interactive Financial Parameters (USD)'
+            )}
+          </span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-2">
           <div className="space-y-2 p-4 rounded-2xl bg-[#F8FAFD] border border-[#E8EAED]">
             <div className="flex justify-between text-xs">
-              <span className="text-[#5F6368] font-medium">Costo Anual / Licencia Skills</span>
+              <span className="text-[#5F6368] font-medium">
+                {tr('Costo Anual / Licencia Skills', 'Annual Cost / Skills License')}
+              </span>
               <span className="font-mono font-bold text-[#137333]">${annualSeatCostUsd} USD</span>
             </div>
             <input
@@ -95,7 +116,9 @@ export const FinancialSimulator: React.FC<FinancialSimulatorProps> = ({
 
           <div className="space-y-2 p-4 rounded-2xl bg-[#F8FAFD] border border-[#E8EAED]">
             <div className="flex justify-between text-xs">
-              <span className="text-[#5F6368] font-medium">Costo Examen / Voucher GCP</span>
+              <span className="text-[#5F6368] font-medium">
+                {tr('Costo Examen / Voucher GCP', 'GCP Exam / Voucher Cost')}
+              </span>
               <span className="font-mono font-bold text-[#E37400]">${voucherCostUsd} USD</span>
             </div>
             <input
@@ -111,7 +134,9 @@ export const FinancialSimulator: React.FC<FinancialSimulatorProps> = ({
 
           <div className="space-y-2 p-4 rounded-2xl bg-[#F8FAFD] border border-[#E8EAED]">
             <div className="flex justify-between text-xs">
-              <span className="text-[#5F6368] font-medium">Costo Hora Instructor Externo</span>
+              <span className="text-[#5F6368] font-medium">
+                {tr('Costo Hora Instructor Externo', 'External Instructor Hourly Rate')}
+              </span>
               <span className="font-mono font-bold text-[#1A73E8]">
                 ${externalHourCostUsd} USD/hr
               </span>
@@ -135,7 +160,7 @@ export const FinancialSimulator: React.FC<FinancialSimulatorProps> = ({
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#4285F4]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Inversión Contrato Vigente
+              {tr('Inversión Contrato Vigente', 'Active Contract Investment')}
             </span>
             <div className="p-2 rounded-xl bg-[#E8F0FE] text-[#1A73E8]">
               <DollarSign className="w-4 h-4" />
@@ -145,8 +170,9 @@ export const FinancialSimulator: React.FC<FinancialSimulatorProps> = ({
             {fmtUsd(totalLicenseInvestment)}
           </div>
           <div className="mt-2 text-xs text-[#5F6368]">
-            Base: {baseline.totalSeats.toLocaleString()} licencias concurrentes (
-            {baseline.activeSeats.toLocaleString()} en uso)
+            {tr('Base:', 'Baseline:')} {baseline.totalSeats.toLocaleString(locale)}{' '}
+            {tr('licencias concurrentes', 'concurrent licenses')} (
+            {baseline.activeSeats.toLocaleString(locale)} {tr('en uso', 'in use')})
           </div>
         </div>
 
@@ -154,7 +180,7 @@ export const FinancialSimulator: React.FC<FinancialSimulatorProps> = ({
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#EA4335]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Capital en Licencias Sin Uso
+              {tr('Capital en Licencias Sin Uso', 'Unused License Capital')}
             </span>
             <div className="p-2 rounded-xl bg-[#FCE8E6] text-[#D93025]">
               <AlertTriangle className="w-4 h-4" />
@@ -164,7 +190,10 @@ export const FinancialSimulator: React.FC<FinancialSimulatorProps> = ({
             {fmtUsd(unusedCapitalWaste)}
           </div>
           <div className="mt-2 text-xs text-[#5F6368]">
-            Recuperable al activar {baseline.unusedSeats.toLocaleString()} asientos sin uso este año
+            {tr(
+              `Recuperable al activar ${baseline.unusedSeats.toLocaleString(locale)} asientos sin uso este año`,
+              `Recoverable by activating ${baseline.unusedSeats.toLocaleString(locale)} unused seats this year`
+            )}
           </div>
         </div>
 
@@ -172,7 +201,7 @@ export const FinancialSimulator: React.FC<FinancialSimulatorProps> = ({
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#FBBC04]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Presupuesto Vouchers
+              {tr('Presupuesto Vouchers', 'Voucher Budget')}
             </span>
             <div className="p-2 rounded-xl bg-[#FEF7E0] text-[#E37400]">
               <Ticket className="w-4 h-4" />
@@ -182,7 +211,9 @@ export const FinancialSimulator: React.FC<FinancialSimulatorProps> = ({
             {fmtUsd(immediateVoucherBudget)}
           </div>
           <div className="mt-2 text-xs text-[#5F6368]">
-            {baseline.voucherReadyCandidates} listos hoy ({fmtUsd(pipelineVoucherBudget)} con pipeline)
+            {baseline.voucherReadyCandidates.toLocaleString(locale)}{' '}
+            {tr('listos hoy', 'ready today')} ({fmtUsd(pipelineVoucherBudget)}{' '}
+            {tr('con pipeline', 'incl. pipeline')})
           </div>
         </div>
 
@@ -190,7 +221,7 @@ export const FinancialSimulator: React.FC<FinancialSimulatorProps> = ({
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#34A853]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Valor Equivalente Externo
+              {tr('Valor Equivalente Externo', 'External Equivalent Value')}
             </span>
             <div className="p-2 rounded-xl bg-[#E6F4EA] text-[#1E8E3E]">
               <PiggyBank className="w-4 h-4" />
@@ -200,10 +231,10 @@ export const FinancialSimulator: React.FC<FinancialSimulatorProps> = ({
             {fmtUsd(equivalentExternalTrainingValue)}
           </div>
           <div className="mt-2 text-xs text-[#5F6368]">
-            Costo efectivo: ${costPerEffectiveHour}/hr (
+            {tr('Costo efectivo:', 'Effective cost:')} ${costPerEffectiveHour}/hr (
             {netSavingsVsExternal >= 0
-              ? `Ahorro ${fmtUsd(netSavingsVsExternal)}`
-              : 'En rampa de activación'}
+              ? `${tr('Ahorro', 'Net savings')} ${fmtUsd(netSavingsVsExternal)}`
+              : tr('En rampa de activación', 'In activation ramp-up')}
             )
           </div>
         </div>
@@ -214,10 +245,16 @@ export const FinancialSimulator: React.FC<FinancialSimulatorProps> = ({
         <div className="p-6 border-b border-[#E8EAED]">
           <h3 className="text-base font-bold text-[#202124] flex items-center gap-2">
             <TrendingUp className="w-4 h-4 text-[#1E8E3E]" />
-            Auditoría Financiera por Unidad / Centro de Costos
+            {tr(
+              'Auditoría Financiera por Unidad / Centro de Costos',
+              'Financial Audit by Business Unit / Cost Center'
+            )}
           </h3>
           <p className="text-xs text-[#5F6368] mt-0.5">
-            Desglose del presupuesto asignado, presupuesto aprovechado y capital ocioso por cada equipo
+            {tr(
+              'Desglose del presupuesto asignado, presupuesto aprovechado y capital ocioso por cada equipo',
+              'Breakdown of allocated budget, utilized capital, and idle license spend per team'
+            )}
           </p>
         </div>
 
@@ -225,12 +262,24 @@ export const FinancialSimulator: React.FC<FinancialSimulatorProps> = ({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-[#E8EAED] bg-[#F8FAFD] text-[10px] font-semibold text-[#5F6368] uppercase tracking-wider">
-                <th className="py-3.5 px-6">Unidad / Equipo</th>
-                <th className="py-3.5 px-4 text-center">Licencias (Activas/Total)</th>
-                <th className="py-3.5 px-4 text-right">Presupuesto Asignado</th>
-                <th className="py-3.5 px-4 text-right">Capital Aprovechado</th>
-                <th className="py-3.5 px-4 text-right">Capital Sin Uso</th>
-                <th className="py-3.5 px-6 text-right">Valor Horas Generadas</th>
+                <th className="py-3.5 px-6">
+                  {tr('Unidad / Equipo', 'Business Unit / Team')}
+                </th>
+                <th className="py-3.5 px-4 text-center">
+                  {tr('Licencias (Activas/Total)', 'Licenses (Active/Total)')}
+                </th>
+                <th className="py-3.5 px-4 text-right">
+                  {tr('Presupuesto Asignado', 'Allocated Budget')}
+                </th>
+                <th className="py-3.5 px-4 text-right">
+                  {tr('Capital Aprovechado', 'Utilized Capital')}
+                </th>
+                <th className="py-3.5 px-4 text-right">
+                  {tr('Capital Sin Uso', 'Unused Capital')}
+                </th>
+                <th className="py-3.5 px-6 text-right">
+                  {tr('Valor Horas Generadas', 'Generated Training Value')}
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E8EAED] text-xs">
@@ -241,10 +290,14 @@ export const FinancialSimulator: React.FC<FinancialSimulatorProps> = ({
                 const generatedVal = Math.round(t.hoursTrained * externalHourCostUsd);
                 return (
                   <tr key={t.team_name} className="hover:bg-[#F8FAFD] transition-colors">
-                    <td className="py-3.5 px-6 font-semibold text-[#202124]">{t.team_name}</td>
+                    <td className="py-3.5 px-6 font-semibold text-[#202124]">
+                      {tData(t.team_name)}
+                    </td>
                     <td className="py-3.5 px-4 text-center font-mono text-[#3C4043]">
-                      <span className="text-[#137333] font-bold">{t.activeSeats}</span> /{' '}
-                      {t.totalSeats}
+                      <span className="text-[#137333] font-bold">
+                        {t.activeSeats.toLocaleString(locale)}
+                      </span>{' '}
+                      / {t.totalSeats.toLocaleString(locale)}
                     </td>
                     <td className="py-3.5 px-4 text-right font-mono text-[#3C4043]">
                       {fmtUsd(assigned)}

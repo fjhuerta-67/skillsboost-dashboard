@@ -23,6 +23,20 @@ import crypto from 'crypto';
 import { storage } from './src/lib/storage';
 import { syncService } from './src/lib/sync-service';
 import { geminiAgent } from './src/lib/gemini-agent';
+import {
+  AppLanguage,
+  normalizeLanguage,
+  translateLabel,
+  translateBackendText,
+} from './src/lib/i18n';
+
+function resolveRequestLang(req: express.Request): AppLanguage {
+  const explicit = req.body?.lang || req.query?.lang;
+  if (explicit) return normalizeLanguage(explicit, 'es');
+  const accept = String(req.headers['accept-language'] || '').toLowerCase();
+  if (accept.startsWith('en')) return 'en';
+  return 'es';
+}
 
 async function startServer() {
   await storage.init();
@@ -358,9 +372,34 @@ async function startServer() {
     try {
       const email = decodeURIComponent(req.params.email);
       const forceRefresh = req.query.refresh === 'true';
-      const summary = await geminiAgent.generateMemberSummary(email, forceRefresh);
+      const lang = resolveRequestLang(req);
+      const summary = await geminiAgent.generateMemberSummary(email, forceRefresh, lang);
       if (!summary) {
-        return res.status(404).json({ ok: false, error: 'Estudiante no encontrado' });
+        return res
+          .status(404)
+          .json({ ok: false, error: lang === 'en' ? 'Learner not found' : 'Learner no encontrado' });
+      }
+      res.json({ ok: true, summary });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post('/api/ai/member-summary', async (req, res) => {
+    try {
+      const email = String(req.body?.email || '').trim();
+      const forceRefresh = Boolean(req.body?.forceRefresh || req.body?.refresh);
+      const lang = resolveRequestLang(req);
+      if (!email) {
+        return res
+          .status(400)
+          .json({ ok: false, error: lang === 'en' ? 'Email is required' : 'Se requiere correo' });
+      }
+      const summary = await geminiAgent.generateMemberSummary(email, forceRefresh, lang);
+      if (!summary) {
+        return res
+          .status(404)
+          .json({ ok: false, error: lang === 'en' ? 'Learner not found' : 'Estudiante no encontrado' });
       }
       res.json({ ok: true, summary });
     } catch (err: any) {
@@ -453,6 +492,8 @@ async function startServer() {
   app.get('/api/export/csv', async (req, res) => {
     try {
       const type = (req.query.type as string) || 'activities';
+      const lang = resolveRequestLang(req);
+      const isEn = lang === 'en';
       const escapeCsv = (val: unknown) => {
         const str = val === null || val === undefined ? '' : String(val);
         if (str.includes(',') || str.includes('"') || str.includes('\n')) {
@@ -461,75 +502,112 @@ async function startServer() {
         return str;
       };
 
-      let csvContent = '\uFEFF'; // UTF-8 BOM for Excel Spanish accents
-      let filename = `reporte-skills-${type}.csv`;
+      let csvContent = '\uFEFF'; // UTF-8 BOM for Excel
+      let filename = isEn ? `skills-report-${type}.csv` : `reporte-skills-${type}.csv`;
 
       if (type === 'adoption') {
         const adoption = await storage.computeAdoptionStats();
-        csvContent += [
-          'Nombre',
-          'Correo Electronico',
-          'Equipo',
-          'Estado Invitacion',
-          'Estado Uso',
-          'Actividades Iniciadas',
-          'Actividades Completadas',
-          'Horas Invertidas',
-          'Ultima Actividad',
-          'Dias Sin Actividad',
-        ].join(',') + '\n';
+        csvContent +=
+          (isEn
+            ? [
+                'Full Name',
+                'Email',
+                'Team',
+                'Invitation Status',
+                'Usage Status',
+                'Activities Started',
+                'Activities Completed',
+                'Hours Spent',
+                'Last Activity',
+                'Days Inactive',
+              ]
+            : [
+                'Nombre',
+                'Correo Electronico',
+                'Equipo',
+                'Estado Invitacion',
+                'Estado Uso',
+                'Actividades Iniciadas',
+                'Actividades Completadas',
+                'Horas Invertidas',
+                'Ultima Actividad',
+                'Dias Sin Actividad',
+              ]
+          ).join(',') + '\n';
 
         for (const m of adoption.memberStatuses) {
-          csvContent += [
-            escapeCsv(m.name),
-            escapeCsv(m.email),
-            escapeCsv(m.team_name),
-            escapeCsv(m.inviteStatus),
-            escapeCsv(m.riskStatus),
-            m.activitiesStarted,
-            m.activitiesCompleted,
-            m.hoursSpent,
-            escapeCsv(m.lastActivityDate || 'Sin actividad'),
-            m.daysSinceLastActivity ?? 'N/A',
-          ].join(',') + '\n';
+          csvContent +=
+            [
+              escapeCsv(m.name),
+              escapeCsv(m.email),
+              escapeCsv(translateBackendText(m.team_name, lang)),
+              escapeCsv(translateLabel(m.inviteStatus, lang)),
+              escapeCsv(translateBackendText(m.riskStatus, lang)),
+              m.activitiesStarted,
+              m.activitiesCompleted,
+              m.hoursSpent,
+              escapeCsv(m.lastActivityDate || (isEn ? 'No activity' : 'Sin actividad')),
+              m.daysSinceLastActivity ?? 'N/A',
+            ].join(',') + '\n';
         }
-        filename = 'reporte-adopcion-licencias.csv';
+        filename = isEn ? 'license-adoption-report.csv' : 'reporte-adopcion-licencias.csv';
       } else {
         const activities = await storage.getActivities();
-        csvContent += [
-          'Estudiante',
-          'Correo Electronico',
-          'Equipo',
-          'Actividad',
-          'Tipo',
-          'Categoria',
-          'Ruta / Certificacion Padre',
-          'Aprobado',
-          'Calificacion',
-          'Puntaje Maximo',
-          'Minutos Invertidos',
-          'Fecha Inicio',
-          'Fecha Finalizacion',
-        ].join(',') + '\n';
+        csvContent +=
+          (isEn
+            ? [
+                'Learner',
+                'Email',
+                'Team',
+                'Activity',
+                'Type',
+                'Category',
+                'Parent Path / Certification',
+                'Passed',
+                'Score',
+                'Max Score',
+                'Minutes Spent',
+                'Date Started',
+                'Date Completed',
+              ]
+            : [
+                'Estudiante',
+                'Correo Electronico',
+                'Equipo',
+                'Actividad',
+                'Tipo',
+                'Categoria',
+                'Ruta / Certificacion Padre',
+                'Aprobado',
+                'Calificacion',
+                'Puntaje Maximo',
+                'Minutos Invertidos',
+                'Fecha Inicio',
+                'Fecha Finalizacion',
+              ]
+          ).join(',') + '\n';
 
         for (const a of activities) {
-          csvContent += [
-            escapeCsv(a.memberName || a.Member),
-            escapeCsv(a.Member),
-            escapeCsv(a.team_name || 'Miembro de la Organización'),
-            escapeCsv(a.Activity),
-            escapeCsv(a['Activity Type']),
-            escapeCsv(a.category || ''),
-            escapeCsv(a['Parent Name'] || ''),
-            a.Passed === 'true' ? 'Sí' : 'No',
-            escapeCsv(a['Given Score']),
-            escapeCsv(a['Maximum Score']),
-            escapeCsv(a['Learning time (minutes)']),
-            escapeCsv(a['Date started']),
-            escapeCsv(a['Date completed']),
-          ].join(',') + '\n';
+          csvContent +=
+            [
+              escapeCsv(a.memberName || a.Member),
+              escapeCsv(a.Member),
+              escapeCsv(
+                translateBackendText(a.team_name || 'Miembro de la Organización', lang)
+              ),
+              escapeCsv(a.Activity),
+              escapeCsv(translateLabel(a['Activity Type'], lang)),
+              escapeCsv(translateLabel(a.category || '', lang)),
+              escapeCsv(a['Parent Name'] || ''),
+              a.Passed === 'true' ? (isEn ? 'Yes' : 'Sí') : 'No',
+              escapeCsv(a['Given Score']),
+              escapeCsv(a['Maximum Score']),
+              escapeCsv(a['Learning time (minutes)']),
+              escapeCsv(a['Date started']),
+              escapeCsv(a['Date completed']),
+            ].join(',') + '\n';
         }
-        filename = 'sabana-actividades-capacitacion.csv';
+        filename = isEn ? 'training-activities-log.csv' : 'sabana-actividades-capacitacion.csv';
       }
 
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -541,9 +619,10 @@ async function startServer() {
   });
 
   // Executive Monthly AI Summary Generator
-  app.post('/api/ai/executive-report', async (req, res) => {
+  app.post(['/api/ai/executive-report', '/api/reports/executive-summary'], async (req, res) => {
     try {
-      const result = await geminiAgent.generateExecutiveReport();
+      const lang = resolveRequestLang(req);
+      const result = await geminiAgent.generateExecutiveReport(lang);
       res.json({ ok: true, ...result });
     } catch (err: any) {
       res.status(500).json({ ok: false, error: err.message });
@@ -560,14 +639,18 @@ async function startServer() {
     }
   });
 
-  app.post('/api/ai/curriculum', async (req, res) => {
+  app.post(['/api/ai/curriculum', '/api/curricula/generate'], async (req, res) => {
     try {
+      const lang = resolveRequestLang(req);
       const { teamSlug, targetRole, weeksCount, hoursPerWeek } = req.body || {};
+      const defaultRole =
+        lang === 'en' ? 'Cloud & Generative AI Architect' : 'Arquitecto Cloud e IA Generativa';
       const plan = await geminiAgent.generateCurriculumPlan({
         teamSlug: teamSlug || 'org-all',
-        targetRole: (targetRole || 'Arquitecto Cloud e IA Generativa').trim(),
+        targetRole: (targetRole || defaultRole).trim(),
         weeksCount: Math.min(12, Math.max(1, Number(weeksCount) || 4)),
         hoursPerWeek: Math.min(20, Math.max(1, Number(hoursPerWeek) || 3)),
+        lang,
       });
       const curricula = await storage.getCurricula();
       res.json({ ok: true, plan, curricula });
@@ -595,13 +678,15 @@ async function startServer() {
     }
   });
 
-  app.post('/api/ai/nudge-campaign', async (req, res) => {
+  app.post(['/api/ai/nudge-campaign', '/api/campaigns/generate'], async (req, res) => {
     try {
+      const lang = resolveRequestLang(req);
       const { segmentId, channel, tone } = req.body || {};
       const draft = await geminiAgent.generateNudgeCampaign({
         segmentId: segmentId || 'inactive_zero',
         channel: channel === 'chat' ? 'chat' : 'email',
         tone: tone || 'motivacional',
+        lang,
       });
       res.json({ ok: true, draft });
     } catch (err: any) {
@@ -653,11 +738,15 @@ async function startServer() {
   // Module 3: Google Gemini Intelligence Engine
   app.post('/api/ai/query', async (req, res) => {
     try {
+      const lang = resolveRequestLang(req);
       const { query, history } = req.body || {};
       if (!query || typeof query !== 'string') {
-        return res.status(400).json({ ok: false, error: 'Se requiere una consulta de texto' });
+        return res.status(400).json({
+          ok: false,
+          error: lang === 'en' ? 'A text query is required' : 'Se requiere una consulta de texto',
+        });
       }
-      const response = await geminiAgent.query(query, history);
+      const response = await geminiAgent.query(query, history, lang);
       res.json({ ok: true, ...response });
     } catch (err: any) {
       res.status(500).json({ ok: false, error: err.message });
@@ -1162,7 +1251,8 @@ async function startServer() {
   // UI Management: List, Create & Revoke SHA-256 Agent API Keys
   app.get('/api/admin/api-keys', async (req, res) => {
     try {
-      const { AGENT_TOOLS_CATALOG } = await import('./src/lib/agent-api');
+      const lang = resolveRequestLang(req);
+      const { getLocalizedToolsCatalog } = await import('./src/lib/agent-api');
       const baseUrl = resolvePublicBaseUrl(req);
       const rt = storage.getRuntimeInfo();
       res.json({
@@ -1175,7 +1265,7 @@ async function startServer() {
           hasEnvMasterKey: Boolean((process.env.AGENT_API_KEY || '').trim()),
           isCloudRun: rt.isCloudRun,
           keys: storage.listAgentApiKeys(),
-          toolsCatalog: AGENT_TOOLS_CATALOG.map((t) => ({
+          toolsCatalog: getLocalizedToolsCatalog(lang).map((t) => ({
             name: t.name,
             method: t.method,
             restPath: t.restPath,
@@ -1198,7 +1288,7 @@ async function startServer() {
       const scopes: ('analytics:read' | 'skills:write')[] = wantsWrite
         ? ['analytics:read', 'skills:write']
         : ['analytics:read'];
-      const created = storage.createAgentApiKey(String(name || 'Agente Gemini Enterprise'), scopes);
+      const created = storage.createAgentApiKey(String(name || 'Gemini Enterprise Agent'), scopes);
       await storage.flushCloudPersist();
       res.json({
         ok: true,
@@ -1224,8 +1314,9 @@ async function startServer() {
   // Public Discovery Contracts: OpenAPI 3.0.3 & A2A Agent Card
   app.get(['/openapi.json', '/api/v1/openapi.json'], async (req, res) => {
     try {
+      const lang = resolveRequestLang(req);
       const { buildOpenApiSpec } = await import('./src/lib/agent-api');
-      res.json(buildOpenApiSpec(resolvePublicBaseUrl(req)));
+      res.json(buildOpenApiSpec(resolvePublicBaseUrl(req), lang));
     } catch (err: any) {
       res.status(500).json({ ok: false, error: err.message });
     }
@@ -1233,8 +1324,9 @@ async function startServer() {
 
   app.get('/.well-known/agent.json', async (req, res) => {
     try {
+      const lang = resolveRequestLang(req);
       const { buildA2AAgentCard } = await import('./src/lib/agent-api');
-      res.json(buildA2AAgentCard(resolvePublicBaseUrl(req)));
+      res.json(buildA2AAgentCard(resolvePublicBaseUrl(req), lang));
     } catch (err: any) {
       res.status(500).json({ ok: false, error: err.message });
     }
@@ -1324,8 +1416,12 @@ async function startServer() {
   app.post('/api/v1/agent/ask', async (req, res) => {
     if (!authenticateAgentRequest(req, res, 'analytics:read').ok) return;
     try {
+      const lang = resolveRequestLang(req);
       const { executeAgentTool } = await import('./src/lib/agent-api');
-      const data = await executeAgentTool('ask_skills_intelligence_advisor', req.body || {});
+      const data = await executeAgentTool('ask_skills_intelligence_advisor', {
+        ...(req.body || {}),
+        lang,
+      });
       res.json({ ok: true, tool: 'ask_skills_intelligence_advisor', data });
     } catch (err: any) {
       res.status(500).json({ ok: false, error: err.message });
@@ -1335,8 +1431,12 @@ async function startServer() {
   app.post('/api/v1/agent/curricula/generate', async (req, res) => {
     if (!authenticateAgentRequest(req, res, 'skills:write').ok) return;
     try {
+      const lang = resolveRequestLang(req);
       const { executeAgentTool } = await import('./src/lib/agent-api');
-      const data = await executeAgentTool('generate_ai_learning_path', req.body || {});
+      const data = await executeAgentTool('generate_ai_learning_path', {
+        ...(req.body || {}),
+        lang,
+      });
       res.json({ ok: true, tool: 'generate_ai_learning_path', data });
     } catch (err: any) {
       res.status(500).json({ ok: false, error: err.message });
@@ -1367,12 +1467,16 @@ async function startServer() {
 
   // Remote Model Context Protocol (MCP) Streamable HTTP Endpoint
   app.get('/mcp', (req, res) => {
+    const lang = resolveRequestLang(req);
     res.status(200).json({
       protocol: 'mcp-streamable-http',
       version: '2025-03-26',
       server: 'skillsboost-lxp-mcp-server',
       endpoint: `${resolvePublicBaseUrl(req)}/mcp`,
-      hint: 'Envía solicitudes JSON-RPC 2.0 vía POST /mcp con Authorization: Bearer sbk_...',
+      hint:
+        lang === 'en'
+          ? 'Send JSON-RPC 2.0 requests via POST /mcp with Authorization: Bearer sbk_...'
+          : 'Envía solicitudes JSON-RPC 2.0 vía POST /mcp con Authorization: Bearer sbk_...',
     });
   });
 
@@ -1380,8 +1484,9 @@ async function startServer() {
     const auth = authenticateAgentRequest(req, res, 'analytics:read');
     if (!auth.ok) return;
     try {
+      const lang = resolveRequestLang(req);
       const { handleMcpJsonRpc } = await import('./src/lib/agent-api');
-      const out = await handleMcpJsonRpc(req.body, auth.scopes, resolvePublicBaseUrl(req));
+      const out = await handleMcpJsonRpc(req.body, auth.scopes, resolvePublicBaseUrl(req), lang);
       if (out.body === undefined) {
         return res.status(out.status).end();
       }
@@ -1399,11 +1504,13 @@ async function startServer() {
   app.post('/api/v1/a2a', async (req, res) => {
     if (!authenticateAgentRequest(req, res, 'analytics:read').ok) return;
     try {
+      const lang = resolveRequestLang(req);
       const body = req.body || {};
       const rpcId = body.id ?? `a2a-${Date.now()}`;
       const params = body.params || body;
       const textPart =
         params?.message?.parts?.find((p: any) => p?.text)?.text ||
+        params?.message ||
         params?.input ||
         params?.question ||
         '';
@@ -1412,11 +1519,17 @@ async function startServer() {
         return res.status(400).json({
           jsonrpc: '2.0',
           id: rpcId,
-          error: { code: -32602, message: 'Se requiere un mensaje de texto en params.message.parts.' },
+          error: {
+            code: -32602,
+            message:
+              lang === 'en'
+                ? 'A text message is required in params.message.parts.'
+                : 'Se requiere un mensaje de texto en params.message.parts.',
+          },
         });
       }
 
-      const aiResponse = await geminiAgent.query(String(textPart).trim());
+      const aiResponse = await geminiAgent.query(String(textPart).trim(), undefined, lang);
       return res.json({
         jsonrpc: '2.0',
         id: rpcId,
@@ -1438,70 +1551,141 @@ async function startServer() {
   });
 
   // Interactive Manuals & Documentation Center API
-  app.get('/api/manuals', (_req, res) => {
+  app.get('/api/manuals', (req, res) => {
     try {
+      const lang = resolveRequestLang(req);
+      const isEn = lang === 'en';
       const manualsDir = path.join(process.cwd(), 'docs', 'manuales');
-      const catalogDefs = [
-        {
-          id: 'quickstart',
-          title: 'Resumen General y Arquitectura',
-          subtitle: 'Visión ejecutiva, arquitectura Cloud Run + BigQuery y comandos rápidos',
-          badge: 'Inicio Rápido',
-          filePath: path.join(process.cwd(), 'README.md'),
-          filename: 'README.md',
-        },
-        {
-          id: 'user-guide',
-          title: '01 • Manual de Usuario Ejecutivo y LXP',
-          subtitle: 'Guía funcional de los 18 módulos, seguimiento de rutas y reglas de negocio',
-          badge: 'Usuarios y Líderes',
-          filePath: path.join(manualsDir, '01-manual-usuario-ejecutivo-y-lxp.md'),
-          filename: '01-manual-usuario-ejecutivo-y-lxp.md',
-        },
-        {
-          id: 'admin-cloud',
-          title: '02 • Manual de Administración y Cloud Run',
-          subtitle: 'Operación diaria, Secret Manager, Cloud Run Jobs, respaldos y soporte',
-          badge: 'TI / Operaciones',
-          filePath: path.join(manualsDir, '02-manual-administrador-y-operacion-cloud.md'),
-          filename: '02-manual-administrador-y-operacion-cloud.md',
-        },
-        {
-          id: 'bigquery-bi',
-          title: '03 • Diccionario BigQuery y Looker Studio',
-          subtitle: 'Modelo estrella particionado, vistas SQL analíticas y conexión BI',
-          badge: 'Datos y BI',
-          filePath: path.join(manualsDir, '03-manual-datos-bigquery-y-looker.md'),
-          filename: '03-manual-datos-bigquery-y-looker.md',
-        },
-        {
-          id: 'terraform-iac',
-          title: '04 • Manual de Terraform Interactivo',
-          subtitle: 'Despliegue guiado paso a paso (deploy:wizard), módulos IaC y CI/CD',
-          badge: 'DevOps / IaC',
-          filePath: path.join(manualsDir, '04-manual-terraform-interactivo.md'),
-          filename: '04-manual-terraform-interactivo.md',
-        },
-        {
-          id: 'gemini-enterprise',
-          title: '05 • Integración con Gemini Enterprise, API y MCP',
-          subtitle: 'Guía paso a paso para conectar Agentes vía OpenAPI 3.0, Servidor MCP Remoto y A2A',
-          badge: 'Agentes IA / API',
-          filePath: path.join(manualsDir, '05-manual-gemini-enterprise-api-mcp.md'),
-          filename: '05-manual-gemini-enterprise-api-mcp.md',
-        },
-      ];
+      const enManualsDir = path.join(manualsDir, 'en');
+
+      const catalogDefs = isEn
+        ? [
+            {
+              id: 'quickstart',
+              title: 'Executive Overview & Architecture',
+              subtitle: 'Cloud Run + BigQuery architecture, 18-module map, and quickstart CLI',
+              badge: 'Quickstart',
+              filePath: path.join(enManualsDir, '00-quickstart-and-architecture.md'),
+              fallbackPath: path.join(process.cwd(), 'README.md'),
+              filename: 'README.en.md',
+            },
+            {
+              id: 'user-guide',
+              title: '01 • Executive & LXP User Guide',
+              subtitle: 'Functional guide to all 18 modules, compliance tracking, and KPI rules',
+              badge: 'Users & Leaders',
+              filePath: path.join(enManualsDir, '01-executive-and-lxp-user-guide.md'),
+              fallbackPath: path.join(manualsDir, '01-manual-usuario-ejecutivo-y-lxp.md'),
+              filename: '01-executive-and-lxp-user-guide.md',
+            },
+            {
+              id: 'admin-cloud',
+              title: '02 • Administration & Cloud Run Operations',
+              subtitle: 'Daily ops, Secret Manager, IAP, Cloud Run Jobs, backups, and support',
+              badge: 'IT / Operations',
+              filePath: path.join(enManualsDir, '02-admin-and-cloud-run-operations.md'),
+              fallbackPath: path.join(manualsDir, '02-manual-administrador-y-operacion-cloud.md'),
+              filename: '02-admin-and-cloud-run-operations.md',
+            },
+            {
+              id: 'bigquery-bi',
+              title: '03 • BigQuery Dictionary & Looker Studio',
+              subtitle: 'Partitioned data warehouse schema, analytical SQL views, and BI setup',
+              badge: 'Data & BI',
+              filePath: path.join(enManualsDir, '03-bigquery-dictionary-and-looker.md'),
+              fallbackPath: path.join(manualsDir, '03-manual-datos-bigquery-y-looker.md'),
+              filename: '03-bigquery-dictionary-and-looker.md',
+            },
+            {
+              id: 'terraform-iac',
+              title: '04 • Interactive Terraform & IaC Guide',
+              subtitle: 'Guided deployment wizard (deploy:wizard), Terraform modules, and CI/CD',
+              badge: 'DevOps / IaC',
+              filePath: path.join(enManualsDir, '04-interactive-terraform-iac.md'),
+              fallbackPath: path.join(manualsDir, '04-manual-terraform-interactivo.md'),
+              filename: '04-interactive-terraform-iac.md',
+            },
+            {
+              id: 'gemini-enterprise',
+              title: '05 • Gemini Enterprise, OpenAPI 3.0 & MCP Guide',
+              subtitle: 'Step-by-step guide to connect Agents via OpenAPI 3.0, Remote MCP & A2A',
+              badge: 'AI Agents / API',
+              filePath: path.join(enManualsDir, '05-gemini-enterprise-api-mcp.md'),
+              fallbackPath: path.join(manualsDir, '05-manual-gemini-enterprise-api-mcp.md'),
+              filename: '05-gemini-enterprise-api-mcp.md',
+            },
+          ]
+        : [
+            {
+              id: 'quickstart',
+              title: 'Resumen General y Arquitectura',
+              subtitle: 'Visión ejecutiva, arquitectura Cloud Run + BigQuery y comandos rápidos',
+              badge: 'Inicio Rápido',
+              filePath: path.join(process.cwd(), 'README.md'),
+              fallbackPath: path.join(process.cwd(), 'README.md'),
+              filename: 'README.md',
+            },
+            {
+              id: 'user-guide',
+              title: '01 • Manual de Usuario Ejecutivo y LXP',
+              subtitle: 'Guía funcional de los 18 módulos, seguimiento de rutas y reglas de negocio',
+              badge: 'Usuarios y Líderes',
+              filePath: path.join(manualsDir, '01-manual-usuario-ejecutivo-y-lxp.md'),
+              fallbackPath: path.join(manualsDir, '01-manual-usuario-ejecutivo-y-lxp.md'),
+              filename: '01-manual-usuario-ejecutivo-y-lxp.md',
+            },
+            {
+              id: 'admin-cloud',
+              title: '02 • Manual de Administración y Cloud Run',
+              subtitle: 'Operación diaria, Secret Manager, Cloud Run Jobs, respaldos y soporte',
+              badge: 'TI / Operaciones',
+              filePath: path.join(manualsDir, '02-manual-administrador-y-operacion-cloud.md'),
+              fallbackPath: path.join(manualsDir, '02-manual-administrador-y-operacion-cloud.md'),
+              filename: '02-manual-administrador-y-operacion-cloud.md',
+            },
+            {
+              id: 'bigquery-bi',
+              title: '03 • Diccionario BigQuery y Looker Studio',
+              subtitle: 'Modelo estrella particionado, vistas SQL analíticas y conexión BI',
+              badge: 'Datos y BI',
+              filePath: path.join(manualsDir, '03-manual-datos-bigquery-y-looker.md'),
+              fallbackPath: path.join(manualsDir, '03-manual-datos-bigquery-y-looker.md'),
+              filename: '03-manual-datos-bigquery-y-looker.md',
+            },
+            {
+              id: 'terraform-iac',
+              title: '04 • Manual de Terraform Interactivo',
+              subtitle: 'Despliegue guiado paso a paso (deploy:wizard), módulos IaC y CI/CD',
+              badge: 'DevOps / IaC',
+              filePath: path.join(manualsDir, '04-manual-terraform-interactivo.md'),
+              fallbackPath: path.join(manualsDir, '04-manual-terraform-interactivo.md'),
+              filename: '04-manual-terraform-interactivo.md',
+            },
+            {
+              id: 'gemini-enterprise',
+              title: '05 • Integración con Gemini Enterprise, API y MCP',
+              subtitle: 'Guía paso a paso para conectar Agentes vía OpenAPI 3.0, Servidor MCP Remoto y A2A',
+              badge: 'Agentes IA / API',
+              filePath: path.join(manualsDir, '05-manual-gemini-enterprise-api-mcp.md'),
+              fallbackPath: path.join(manualsDir, '05-manual-gemini-enterprise-api-mcp.md'),
+              filename: '05-manual-gemini-enterprise-api-mcp.md',
+            },
+          ];
 
       const manuals = catalogDefs
-        .filter((d) => fs.existsSync(d.filePath))
-        .map((d) => ({
-          id: d.id,
-          title: d.title,
-          subtitle: d.subtitle,
-          badge: d.badge,
-          filename: d.filename,
-          content: fs.readFileSync(d.filePath, 'utf8'),
-        }));
+        .map((d) => {
+          const resolvedPath = fs.existsSync(d.filePath) ? d.filePath : d.fallbackPath;
+          if (!fs.existsSync(resolvedPath)) return null;
+          return {
+            id: d.id,
+            title: d.title,
+            subtitle: d.subtitle,
+            badge: d.badge,
+            filename: d.filename,
+            content: fs.readFileSync(resolvedPath, 'utf8'),
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => Boolean(x));
 
       res.json({ ok: true, manuals });
     } catch (err: any) {

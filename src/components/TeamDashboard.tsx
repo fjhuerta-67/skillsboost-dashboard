@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { TeamStats, MemberDrilldown, MemberAISummary } from '../types';
-import { translateLabel } from '../lib/i18n';
+import { useLanguage } from '../contexts/LanguageContext';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import {
   Users,
@@ -44,11 +44,46 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
   onClearSelectedMember,
   onSelectMember,
 }) => {
+  const { lang, locale, tr, tLabel, tData } = useLanguage();
+
   const [selectedTeamSlug, setSelectedTeamSlug] = useState<string>(teams[0]?.team_slug || '');
   const [memberDrilldown, setMemberDrilldown] = useState<MemberDrilldown | null>(null);
   const [loadingMember, setLoadingMember] = useState(false);
   const [aiSummary, setAiSummary] = useState<MemberAISummary | null>(null);
   const [loadingAiSummary, setLoadingAiSummary] = useState(false);
+
+  const translateMaturity = useCallback(
+    (lvl?: string) => {
+      if (!lvl) return '';
+      if (lvl === 'Champion Cloud' || lvl === 'Cloud Champion') {
+        return tr('Champion Cloud', 'Cloud Champion');
+      }
+      if (lvl === 'Avanzado' || lvl === 'Advanced') return tr('Avanzado', 'Advanced');
+      if (lvl === 'Intermedio' || lvl === 'Intermediate') return tr('Intermedio', 'Intermediate');
+      if (lvl === 'Inicial' || lvl === 'Initial') return tr('Inicial', 'Initial');
+      return tData(lvl);
+    },
+    [tr, tData]
+  );
+
+  const translateCertStatus = useCallback(
+    (isEligible: boolean, statusLabel: string) => {
+      if (isEligible) {
+        return tr('SÍ ES APTO — Listo para Examen', 'ELIGIBLE — Exam Ready');
+      }
+      if (statusLabel === 'En Preparación Avanzada' || statusLabel === 'Advanced Preparation') {
+        return tr('En Preparación Avanzada', 'Advanced Preparation');
+      }
+      if (statusLabel === 'Etapa Fundacional' || statusLabel === 'Foundational Stage') {
+        return tr('Etapa Fundacional', 'Foundational Stage');
+      }
+      if (statusLabel === 'Apto para Certificación' || statusLabel === 'Certification Ready') {
+        return tr('Apto para Certificación', 'Certification Ready');
+      }
+      return tData(statusLabel);
+    },
+    [tr, tData]
+  );
 
   useEffect(() => {
     if (!selectedTeamSlug && teams.length > 0) {
@@ -56,22 +91,39 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
     }
   }, [teams, selectedTeamSlug]);
 
-  const fetchMemberAiSummary = async (email: string, forceRefresh = false) => {
-    setLoadingAiSummary(true);
-    try {
-      const url = `/api/analytics/members/${encodeURIComponent(email)}/ai-summary${
-        forceRefresh ? '?refresh=true' : ''
-      }`;
-      const res = await fetch(url).then((r) => r.json());
-      if (res.ok && res.summary) {
-        setAiSummary(res.summary);
+  const fetchMemberAiSummary = useCallback(
+    async (email: string, forceRefresh = false) => {
+      setLoadingAiSummary(true);
+      try {
+        let data: { ok?: boolean; summary?: MemberAISummary } | null = null;
+        const postRes = await fetch('/api/ai/member-summary', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, forceRefresh, refresh: forceRefresh, lang }),
+        });
+        if (postRes.ok && postRes.headers.get('content-type')?.includes('application/json')) {
+          data = await postRes.json();
+        } else {
+          const params = new URLSearchParams({ lang });
+          if (forceRefresh) params.set('refresh', 'true');
+          const getRes = await fetch(
+            `/api/analytics/members/${encodeURIComponent(email)}/ai-summary?${params.toString()}`
+          );
+          if (getRes.ok) {
+            data = await getRes.json();
+          }
+        }
+        if (data?.ok && data.summary) {
+          setAiSummary(data.summary);
+        }
+      } catch (err) {
+        console.error('Failed to load Gemini member summary:', err);
+      } finally {
+        setLoadingAiSummary(false);
       }
-    } catch (err) {
-      console.error('Failed to load Gemini member summary:', err);
-    } finally {
-      setLoadingAiSummary(false);
-    }
-  };
+    },
+    [lang]
+  );
 
   useEffect(() => {
     if (selectedMemberEmail) {
@@ -89,20 +141,27 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
         })
         .catch((err) => console.error('Failed to load member drilldown:', err))
         .finally(() => setLoadingMember(false));
-
-      fetchMemberAiSummary(selectedMemberEmail, false);
     } else {
       setMemberDrilldown(null);
       setAiSummary(null);
     }
   }, [selectedMemberEmail]);
 
+  useEffect(() => {
+    if (selectedMemberEmail) {
+      void fetchMemberAiSummary(selectedMemberEmail, false);
+    }
+  }, [selectedMemberEmail, fetchMemberAiSummary]);
+
   const activeTeam = teams.find((t) => t.team_slug === selectedTeamSlug) || teams[0];
 
   if (!activeTeam) {
     return (
       <div className="google-card p-12 text-center text-[#5F6368]">
-        No hay información de equipos disponible. Por favor sincroniza los datos.
+        {tr(
+          'No hay información de equipos disponible. Por favor sincroniza los datos.',
+          'No team information available. Please synchronize your data.'
+        )}
       </div>
     );
   }
@@ -114,10 +173,10 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
         <div>
           <div className="inline-flex items-center space-x-1.5 text-[#1967D2] bg-[#E8F0FE] px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider mb-1.5">
             <Briefcase className="w-3.5 h-3.5" />
-            <span>Equipo y Unidad Organizacional</span>
+            <span>{tr('Equipo y Unidad Organizacional', 'Team & Organizational Unit')}</span>
           </div>
-          <h2 className="text-xl font-bold text-[#202124]">{activeTeam.name}</h2>
-          <p className="text-xs text-[#5F6368] mt-1 max-w-2xl">{activeTeam.description}</p>
+          <h2 className="text-xl font-bold text-[#202124]">{tData(activeTeam.name)}</h2>
+          <p className="text-xs text-[#5F6368] mt-1 max-w-2xl">{tData(activeTeam.description)}</p>
         </div>
 
         {/* Team Selector Pill Buttons */}
@@ -134,7 +193,7 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                     : 'bg-[#F8FAFD] text-[#3C4043] border-[#DADCE0] hover:bg-[#E8F0FE] hover:text-[#174EA6] hover:border-[#AECBFA]'
                 }`}
               >
-                {t.name}
+                {tData(t.name)}
               </button>
             );
           })}
@@ -147,18 +206,19 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#4285F4]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Capacitaciones del Equipo
+              {tr('Capacitaciones del Equipo', 'Team Trainings')}
             </span>
             <div className="p-2 rounded-xl bg-[#E8F0FE] text-[#1A73E8]">
               <BookOpen className="w-4 h-4" />
             </div>
           </div>
           <div className="text-3xl font-bold text-[#202124] tracking-tight">
-            {activeTeam.trainingsTaken}
+            {activeTeam.trainingsTaken.toLocaleString(locale)}
           </div>
           <div className="mt-2 text-xs text-[#5F6368]">
             <span className="text-[#137333] font-semibold">
-              {activeTeam.trainingsCompleted} completadas
+              {activeTeam.trainingsCompleted.toLocaleString(locale)}{' '}
+              {tr('completadas', 'completed')}
             </span>
           </div>
         </div>
@@ -167,7 +227,7 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#34A853]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Tasa de Finalización
+              {tr('Tasa de Finalización', 'Completion Rate')}
             </span>
             <div className="p-2 rounded-xl bg-[#E6F4EA] text-[#1E8E3E]">
               <Target className="w-4 h-4" />
@@ -177,7 +237,7 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
             {activeTeam.completionRate}%
           </div>
           <div className="mt-2 text-xs text-[#5F6368]">
-            <span>Velocidad general de finalización</span>
+            <span>{tr('Velocidad general de finalización', 'Overall completion velocity')}</span>
           </div>
         </div>
 
@@ -185,18 +245,18 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#EA4335]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Horas Totales del Equipo
+              {tr('Horas Totales del Equipo', 'Total Team Hours')}
             </span>
             <div className="p-2 rounded-xl bg-[#FCE8E6] text-[#D93025]">
               <Clock className="w-4 h-4" />
             </div>
           </div>
           <div className="text-3xl font-bold text-[#202124] tracking-tight">
-            {activeTeam.totalHours}{' '}
-            <span className="text-lg font-normal text-[#5F6368]">hrs</span>
+            {activeTeam.totalHours.toLocaleString(locale)}{' '}
+            <span className="text-lg font-normal text-[#5F6368]">{tr('hrs', 'hrs')}</span>
           </div>
           <div className="mt-2 text-xs text-[#5F6368]">
-            <span>Tiempo dedicado por el equipo</span>
+            <span>{tr('Tiempo dedicado por el equipo', 'Time invested by the team')}</span>
           </div>
         </div>
 
@@ -204,18 +264,18 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#FBBC04]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Tiempo Prom. / Miembro
+              {tr('Tiempo Prom. / Miembro', 'Avg. Time / Member')}
             </span>
             <div className="p-2 rounded-xl bg-[#FEF7E0] text-[#E37400]">
               <TrendingUp className="w-4 h-4" />
             </div>
           </div>
           <div className="text-3xl font-bold text-[#202124] tracking-tight">
-            {activeTeam.avgHoursPerMember}{' '}
-            <span className="text-lg font-normal text-[#5F6368]">hrs</span>
+            {activeTeam.avgHoursPerMember.toLocaleString(locale)}{' '}
+            <span className="text-lg font-normal text-[#5F6368]">{tr('hrs', 'hrs')}</span>
           </div>
           <div className="mt-2 text-xs text-[#5F6368]">
-            <span>Por integrante del equipo</span>
+            <span>{tr('Por integrante del equipo', 'Per team member')}</span>
           </div>
         </div>
 
@@ -223,17 +283,17 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#9334E6]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Plantilla del Equipo
+              {tr('Plantilla del Equipo', 'Team Headcount')}
             </span>
             <div className="p-2 rounded-xl bg-[#F3E8FD] text-[#9334E6]">
               <Users className="w-4 h-4" />
             </div>
           </div>
           <div className="text-3xl font-bold text-[#202124] tracking-tight">
-            {activeTeam.member_count}
+            {activeTeam.member_count.toLocaleString(locale)}
           </div>
           <div className="mt-2 text-xs text-[#5F6368]">
-            <span>Miembros inscritos</span>
+            <span>{tr('Miembros inscritos', 'Enrolled members')}</span>
           </div>
         </div>
       </div>
@@ -246,10 +306,16 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
             <div>
               <h3 className="text-base font-bold text-[#202124] flex items-center gap-2">
                 <Layers className="w-4 h-4 text-[#9334E6]" />
-                Enfoque General del Equipo y Dominio de Conocimiento
+                {tr(
+                  'Enfoque General del Equipo y Dominio de Conocimiento',
+                  'Overall Team Focus & Knowledge Domain'
+                )}
               </h3>
               <p className="text-xs text-[#5F6368] mt-0.5">
-                Distribución de categorías de capacitación según el mapeo del catálogo de cursos
+                {tr(
+                  'Distribución de categorías de capacitación según el mapeo del catálogo de cursos',
+                  'Training category distribution mapped against the course catalog'
+                )}
               </p>
             </div>
           </div>
@@ -261,10 +327,10 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                 <div key={focus.category} className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-[#3C4043]">
-                      {translateLabel(focus.category)}
+                      {tLabel(focus.category)}
                     </span>
                     <span className="text-[#5F6368] font-mono font-medium">
-                      {focus.hours} hrs ({focus.percentage}%)
+                      {focus.hours.toLocaleString(locale)} {tr('hrs', 'hrs')} ({focus.percentage}%)
                     </span>
                   </div>
                   <div className="w-full bg-[#F1F3F4] rounded-full h-2.5 overflow-hidden">
@@ -288,10 +354,14 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
             <div>
               <h3 className="text-base font-bold text-[#202124] flex items-center gap-2">
                 <BookOpen className="w-4 h-4 text-[#1E8E3E]" />
-                Capacitaciones Más Frecuentes en este Equipo
+                {tr(
+                  'Capacitaciones Más Frecuentes en este Equipo',
+                  'Most Frequent Trainings in This Team'
+                )}
               </h3>
               <p className="text-xs text-[#5F6368] mt-0.5">
-                Principales módulos completados por {activeTeam.name}
+                {tr('Principales módulos completados por', 'Top modules completed by')}{' '}
+                {tData(activeTeam.name)}
               </p>
             </div>
           </div>
@@ -299,7 +369,10 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
           <div className="space-y-2.5 mt-4">
             {activeTeam.mostPopularTrainings.length === 0 ? (
               <p className="text-xs text-[#5F6368] py-6 text-center">
-                Aún no hay capacitaciones registradas para este equipo.
+                {tr(
+                  'Aún no hay capacitaciones registradas para este equipo.',
+                  'No trainings recorded for this team yet.'
+                )}
               </p>
             ) : (
               activeTeam.mostPopularTrainings.map((training, idx) => (
@@ -313,16 +386,20 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                     </span>
                     <div>
                       <h4 className="text-xs font-semibold text-[#202124] line-clamp-1">
-                        {training.name}
+                        {tData(training.name)}
                       </h4>
                       <span className="text-[10px] text-[#1A73E8] uppercase font-bold">
-                        {translateLabel(training.type)}
+                        {tLabel(training.type)}
                       </span>
                     </div>
                   </div>
                   <div className="text-right shrink-0 pl-2">
-                    <span className="text-xs font-bold text-[#202124]">{training.takenCount}</span>
-                    <span className="text-[10px] text-[#5F6368] block">veces tomada</span>
+                    <span className="text-xs font-bold text-[#202124]">
+                      {training.takenCount.toLocaleString(locale)}
+                    </span>
+                    <span className="text-[10px] text-[#5F6368] block">
+                      {tr('veces tomada', 'times taken')}
+                    </span>
                   </div>
                 </div>
               ))
@@ -336,10 +413,13 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
         <div className="p-6 border-b border-[#E8EAED]">
           <h3 className="text-base font-bold text-[#202124] flex items-center gap-2">
             <Award className="w-4 h-4 text-[#FBBC04]" />
-            Top 10 Integrantes Capacitados del Equipo
+            {tr('Top 10 Integrantes Capacitados del Equipo', 'Top 10 Trained Team Members')}
           </h3>
           <p className="text-xs text-[#5F6368] mt-0.5">
-            Haz clic en cualquier integrante para ver su historial personal de aprendizaje y áreas de enfoque
+            {tr(
+              'Haz clic en cualquier integrante para ver su historial personal de aprendizaje y áreas de enfoque',
+              'Click any member to inspect their individual learning history and focus areas'
+            )}
           </p>
         </div>
 
@@ -347,19 +427,26 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-[#E8EAED] bg-[#F8FAFD] text-[11px] font-semibold text-[#5F6368] uppercase tracking-wider">
-                <th className="py-3.5 px-6">Posición</th>
-                <th className="py-3.5 px-6">Nombre del Integrante</th>
-                <th className="py-3.5 px-6">Correo Electrónico</th>
-                <th className="py-3.5 px-6 text-center">Capacitaciones Completadas</th>
-                <th className="py-3.5 px-6 text-center">Horas Invertidas</th>
-                <th className="py-3.5 px-6 text-right">Acción</th>
+                <th className="py-3.5 px-6">{tr('Posición', 'Rank')}</th>
+                <th className="py-3.5 px-6">{tr('Nombre del Integrante', 'Member Name')}</th>
+                <th className="py-3.5 px-6">{tr('Correo Electrónico', 'Email Address')}</th>
+                <th className="py-3.5 px-6 text-center">
+                  {tr('Capacitaciones Completadas', 'Completed Trainings')}
+                </th>
+                <th className="py-3.5 px-6 text-center">
+                  {tr('Horas Invertidas', 'Hours Invested')}
+                </th>
+                <th className="py-3.5 px-6 text-right">{tr('Acción', 'Action')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E8EAED] text-xs">
               {activeTeam.top10Members.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-8 text-center text-[#5F6368]">
-                    No se encontraron integrantes en este equipo.
+                    {tr(
+                      'No se encontraron integrantes en este equipo.',
+                      'No members found in this team.'
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -379,14 +466,14 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                       {member.email}
                     </td>
                     <td className="py-3.5 px-6 text-center font-bold text-[#202124]">
-                      {member.completedCount}
+                      {member.completedCount.toLocaleString(locale)}
                     </td>
                     <td className="py-3.5 px-6 text-center font-bold text-[#1A73E8]">
-                      {member.hoursSpent} hrs
+                      {member.hoursSpent.toLocaleString(locale)} {tr('hrs', 'hrs')}
                     </td>
                     <td className="py-3.5 px-6 text-right">
                       <button className="text-xs px-3 py-1 rounded-full bg-[#E8F0FE] text-[#1967D2] hover:bg-[#1A73E8] hover:text-white font-medium transition-all flex items-center gap-1 ml-auto cursor-pointer">
-                        <span>Ver Detalle</span>
+                        <span>{tr('Ver Detalle', 'View Details')}</span>
                         <ChevronRight className="w-3.5 h-3.5" />
                       </button>
                     </td>
@@ -408,19 +495,22 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
             <div className="flex items-start justify-between border-b border-[#E8EAED] pb-4">
               <div>
                 <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#E8F0FE] text-[#1967D2] border border-[#D2E3FC]">
-                  Perfil Detallado del Estudiante
+                  {tr('Perfil Detallado del Estudiante', 'Detailed Learner Profile')}
                 </span>
                 <h3 className="text-xl font-bold text-[#202124] mt-1.5">
                   {memberDrilldown?.name || selectedMemberEmail}
                 </h3>
                 <p className="text-xs text-[#5F6368] font-mono">{selectedMemberEmail}</p>
                 <p className="text-xs text-[#1A73E8] mt-1 font-semibold">
-                  {translateLabel(memberDrilldown?.team_name)}
+                  {lang === 'en'
+                    ? tData(memberDrilldown?.team_name)
+                    : tLabel(memberDrilldown?.team_name)}
                 </p>
               </div>
               <button
                 onClick={onClearSelectedMember}
                 className="p-2 rounded-full bg-[#F1F3F4] hover:bg-[#E8EAED] text-[#5F6368] hover:text-[#202124] transition-colors cursor-pointer"
+                aria-label={tr('Cerrar perfil', 'Close profile')}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -430,7 +520,10 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
               <div className="flex flex-col items-center justify-center py-24 space-y-3">
                 <div className="w-8 h-8 border-3 border-[#E8F0FE] border-t-[#1A73E8] rounded-full animate-spin" />
                 <p className="text-xs text-[#5F6368]">
-                  Obteniendo actividades del estudiante desde la base de datos...
+                  {tr(
+                    'Obteniendo actividades del estudiante desde la base de datos...',
+                    'Fetching learner activities from the database...'
+                  )}
                 </p>
               </div>
             ) : memberDrilldown ? (
@@ -439,31 +532,31 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="p-3.5 rounded-2xl bg-[#F8FAFD] border border-[#E8EAED] text-center">
                     <span className="text-[10px] text-[#5F6368] font-semibold block uppercase">
-                      Actividades Totales
+                      {tr('Actividades Totales', 'Total Activities')}
                     </span>
                     <span className="text-lg font-bold text-[#202124]">
-                      {memberDrilldown.totalActivities}
+                      {memberDrilldown.totalActivities.toLocaleString(locale)}
                     </span>
                   </div>
                   <div className="p-3.5 rounded-2xl bg-[#E6F4EA]/60 border border-[#CEEAD6] text-center">
                     <span className="text-[10px] text-[#137333] font-semibold block uppercase">
-                      Completadas
+                      {tr('Completadas', 'Completed')}
                     </span>
                     <span className="text-lg font-bold text-[#137333]">
-                      {memberDrilldown.completedActivities}
+                      {memberDrilldown.completedActivities.toLocaleString(locale)}
                     </span>
                   </div>
                   <div className="p-3.5 rounded-2xl bg-[#E8F0FE]/60 border border-[#D2E3FC] text-center">
                     <span className="text-[10px] text-[#1967D2] font-semibold block uppercase">
-                      Horas Totales
+                      {tr('Horas Totales', 'Total Hours')}
                     </span>
                     <span className="text-lg font-bold text-[#1A73E8]">
-                      {memberDrilldown.totalHours} hrs
+                      {memberDrilldown.totalHours.toLocaleString(locale)} {tr('hrs', 'hrs')}
                     </span>
                   </div>
                   <div className="p-3.5 rounded-2xl bg-[#F3E8FD]/60 border border-[#D7AEFB] text-center">
                     <span className="text-[10px] text-[#7627BB] font-semibold block uppercase">
-                      Tasa de Aprobación
+                      {tr('Tasa de Aprobación', 'Pass Rate')}
                     </span>
                     <span className="text-lg font-bold text-[#7627BB]">
                       {memberDrilldown.passRate}%
@@ -480,10 +573,15 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                       </div>
                       <div>
                         <h4 className="text-xs sm:text-sm font-bold text-[#202124]">
-                          Resumen Inteligente y Dictamen de Certificación
+                          {tr(
+                            'Resumen Inteligente y Dictamen de Certificación',
+                            'AI Talent Summary & Certification Assessment'
+                          )}
                         </h4>
                         <span className="text-[10px] text-[#5F6368] font-mono">
-                          Evaluado por {aiSummary?.generatedByModel || 'Google Gemini'} • Asesor de Talento Cloud
+                          {tr('Evaluado por', 'Evaluated by')}{' '}
+                          {aiSummary?.generatedByModel || 'Google Gemini'} •{' '}
+                          {tr('Asesor de Talento Cloud', 'Cloud Talent Advisor')}
                         </span>
                       </div>
                     </div>
@@ -495,7 +593,11 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white hover:bg-[#F8FAFD] border border-[#DADCE0] text-[11px] font-medium text-[#3C4043] transition-colors disabled:opacity-50 cursor-pointer"
                     >
                       <RefreshCw className={`w-3 h-3 ${loadingAiSummary ? 'animate-spin' : ''}`} />
-                      <span>{loadingAiSummary ? 'Analizando...' : 'Regenerar'}</span>
+                      <span>
+                        {loadingAiSummary
+                          ? tr('Analizando...', 'Analyzing...')
+                          : tr('Regenerar', 'Regenerate')}
+                      </span>
                     </button>
                   </div>
 
@@ -503,7 +605,11 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                     <div className="py-6 flex items-center space-x-3 text-xs text-[#174EA6]">
                       <div className="w-4 h-4 border-2 border-[#D2E3FC] border-t-[#1A73E8] rounded-full animate-spin shrink-0" />
                       <span>
-                        <strong>Google Gemini</strong> está evaluando el historial de cursos, área de conocimiento y elegibilidad para certificación...
+                        <strong>Google Gemini</strong>{' '}
+                        {tr(
+                          'está evaluando el historial de cursos, área de conocimiento y elegibilidad para certificación...',
+                          'is evaluating course history, knowledge domain, and certification eligibility...'
+                        )}
                       </span>
                     </div>
                   ) : aiSummary ? (
@@ -512,33 +618,37 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E8F0FE] text-[#174EA6] border border-[#AECBFA] font-semibold text-xs">
                           <Briefcase className="w-3.5 h-3.5 text-[#1A73E8]" />
-                          Rol: {aiSummary.assignedProfileRole}
+                          {tr('Rol', 'Role')}: {tData(aiSummary.assignedProfileRole)}
                         </span>
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E6F4EA] text-[#137333] border border-[#CEEAD6] font-medium text-[11px]">
-                          Área Principal: <strong>{aiSummary.primaryKnowledgeArea}</strong>
+                          {tr('Área Principal', 'Primary Domain')}:{' '}
+                          <strong>{tLabel(aiSummary.primaryKnowledgeArea)}</strong>
                         </span>
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F3E8FD] text-[#7627BB] border border-[#D7AEFB] font-semibold text-[11px]">
-                          Nivel: {aiSummary.maturityLevel}
+                          {tr('Nivel', 'Level')}: {translateMaturity(aiSummary.maturityLevel)}
                         </span>
                       </div>
 
                       {/* 1. What the user has studied */}
                       <div className="p-4 rounded-xl bg-white border border-[#E8EAED] space-y-1.5 shadow-2xs">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-[#1A73E8] block">
-                          1. ¿Qué ha estudiado el colaborador?
+                          {tr(
+                            '1. ¿Qué ha estudiado el colaborador?',
+                            '1. What has this learner studied?'
+                          )}
                         </span>
                         <MarkdownRenderer content={aiSummary.studySummaryMarkdown} />
                         {aiSummary.secondarySkills.length > 0 && (
                           <div className="flex flex-wrap items-center gap-1.5 pt-2">
                             <span className="text-[10px] text-[#5F6368]">
-                              Competencias detectadas:
+                              {tr('Competencias detectadas:', 'Detected skills:')}
                             </span>
                             {aiSummary.secondarySkills.map((sk, idx) => (
                               <span
                                 key={idx}
                                 className="px-2 py-0.5 rounded-full bg-[#F1F3F4] border border-[#DADCE0] text-[10px] text-[#3C4043] font-medium"
                               >
-                                {sk}
+                                {tLabel(sk)}
                               </span>
                             ))}
                           </div>
@@ -566,7 +676,10 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                               }`}
                             />
                             <span className="text-[10px] font-bold uppercase tracking-wider text-[#3C4043]">
-                              2. Aptitud para Certificación Oficial Google Cloud
+                              {tr(
+                                '2. Aptitud para Certificación Oficial Google Cloud',
+                                '2. Official Google Cloud Certification Readiness'
+                              )}
                             </span>
                           </div>
 
@@ -581,9 +694,10 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                             }`}
                           >
                             <ShieldCheck className="w-3.5 h-3.5" />
-                            {aiSummary.certificationAssessment.isEligible
-                              ? 'SÍ ES APTO — Listo para Examen'
-                              : aiSummary.certificationAssessment.statusLabel}
+                            {translateCertStatus(
+                              aiSummary.certificationAssessment.isEligible,
+                              aiSummary.certificationAssessment.statusLabel
+                            )}
                           </span>
                         </div>
 
@@ -592,7 +706,8 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                             {aiSummary.certificationAssessment.recommendedCertification}
                           </span>
                           <span className="font-mono font-bold text-[#1A73E8]">
-                            {aiSummary.certificationAssessment.readinessScore}% preparación
+                            {aiSummary.certificationAssessment.readinessScore}%{' '}
+                            {tr('preparación', 'readiness')}
                           </span>
                         </div>
 
@@ -619,7 +734,10 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                         <div className="flex items-center gap-1.5">
                           <Compass className="w-3.5 h-3.5 text-[#E37400]" />
                           <span className="text-[10px] font-bold uppercase tracking-wider text-[#B06000]">
-                            3. Recomendaciones para Seguir Progresando
+                            {tr(
+                              '3. Recomendaciones para Seguir Progresando',
+                              '3. Next-Step Progression Recommendations'
+                            )}
                           </span>
                         </div>
 
@@ -639,7 +757,10 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                         {aiSummary.recommendedCatalogItems.length > 0 && (
                           <div className="pt-2.5 border-t border-[#E8EAED] space-y-2">
                             <span className="text-[10px] font-semibold text-[#5F6368] block">
-                              Siguientes cursos/laboratorios recomendados en el catálogo:
+                              {tr(
+                                'Siguientes cursos/laboratorios recomendados en el catálogo:',
+                                'Recommended next courses & labs from the catalog:'
+                              )}
                             </span>
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                               {aiSummary.recommendedCatalogItems.map((rec, rIdx) => (
@@ -649,13 +770,13 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                                 >
                                   <div>
                                     <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-[#E8F0FE] text-[#1967D2]">
-                                      {translateLabel(rec.type)} • {rec.level}
+                                      {tLabel(rec.type)} • {tLabel(rec.level)}
                                     </span>
                                     <div className="font-semibold text-[#202124] text-[11px] mt-1 line-clamp-2">
-                                      {rec.name}
+                                      {tData(rec.name)}
                                     </div>
                                     <p className="text-[10px] text-[#5F6368] mt-0.5 line-clamp-2">
-                                      {rec.reason}
+                                      {tData(rec.reason)}
                                     </p>
                                   </div>
                                   <a
@@ -664,7 +785,7 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                                     rel="noopener noreferrer"
                                     className="inline-flex items-center gap-1 text-[10px] text-[#1A73E8] hover:text-[#1557B0] font-semibold mt-2"
                                   >
-                                    Ir al curso
+                                    {tr('Ir al curso', 'Open course')}
                                     <ExternalLink className="w-3 h-3" />
                                   </a>
                                 </div>
@@ -680,16 +801,18 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                 {/* Individual Learning Focus */}
                 <div className="p-4 rounded-2xl bg-[#F8FAFD] border border-[#E8EAED]">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-[#5F6368] mb-3">
-                    Distribución Cuantitativa por Dominio Técnico
+                    {tr(
+                      'Distribución Cuantitativa por Dominio Técnico',
+                      'Quantitative Breakdown by Technical Domain'
+                    )}
                   </h4>
                   <div className="space-y-2.5">
                     {memberDrilldown.categories.map((c) => (
                       <div key={c.category} className="flex items-center justify-between text-xs">
-                        <span className="text-[#202124] font-medium">
-                          {translateLabel(c.category)}
-                        </span>
+                        <span className="text-[#202124] font-medium">{tLabel(c.category)}</span>
                         <span className="font-mono text-[#5F6368]">
-                          {c.hours} hrs ({c.count} módulos)
+                          {c.hours.toLocaleString(locale)} {tr('hrs', 'hrs')} ({c.count}{' '}
+                          {tr('módulos', 'modules')})
                         </span>
                       </div>
                     ))}
@@ -699,7 +822,10 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                 {/* Detailed Activities List */}
                 <div>
                   <h4 className="text-xs font-bold uppercase tracking-wider text-[#5F6368] mb-3">
-                    Historial de Actividades y Cursos (API de Google Skills)
+                    {tr(
+                      'Historial de Actividades y Cursos (API de Google Skills)',
+                      'Activity & Course History (Google Skills API)'
+                    )}
                   </h4>
                   <div className="space-y-3">
                     {memberDrilldown.activities.map((act, i) => (
@@ -711,14 +837,14 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                           <div>
                             <div className="flex items-center space-x-2">
                               <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#E8F0FE] text-[#1967D2] border border-[#D2E3FC]">
-                                {translateLabel(act['Activity Type'])}
+                                {tLabel(act['Activity Type'])}
                               </span>
                               <span className="text-[10px] font-mono text-[#5F6368]">
                                 {act['Content ID']}
                               </span>
                             </div>
                             <h5 className="text-sm font-semibold text-[#202124] mt-1">
-                              {act.Activity}
+                              {tData(act.Activity || tr('Actividad sin título', 'Untitled activity'))}
                             </h5>
                           </div>
 
@@ -726,11 +852,11 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                             {act.Passed === 'true' ? (
                               <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#E6F4EA] text-[#137333] border border-[#CEEAD6]">
                                 <CheckCircle2 className="w-3 h-3" />
-                                Aprobado
+                                {tr('Aprobado', 'Passed')}
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F1F3F4] text-[#5F6368] border border-[#DADCE0]">
-                                En Curso
+                                {tr('En Curso', 'In Progress')}
                               </span>
                             )}
                           </div>
@@ -738,11 +864,11 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
 
                         <div className="flex flex-wrap items-center justify-between text-[11px] text-[#5F6368] pt-2 border-t border-[#E8EAED] gap-2">
                           <div>
-                            Calificación:{' '}
+                            {tr('Calificación:', 'Score:')}{' '}
                             <span className="font-bold text-[#202124]">{act['Given Score']}</span> /{' '}
                             {act['Maximum Score']}
                             <span className="mx-2">•</span>
-                            Tiempo:{' '}
+                            {tr('Tiempo:', 'Time:')}{' '}
                             <span className="font-bold text-[#1A73E8]">
                               {act['Learning time (minutes)']} min
                             </span>
@@ -750,8 +876,10 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
 
                           <div className="flex items-center space-x-3">
                             <span>
-                              Inicio:{' '}
-                              {act['Date started'] ? act['Date started'].split(' ')[0] : 'N/A'}
+                              {tr('Inicio:', 'Started:')}{' '}
+                              {act['Date started']
+                                ? act['Date started'].split(' ')[0]
+                                : tr('N/D', 'N/A')}
                             </span>
                             {act['Content Url'] && (
                               <a
@@ -760,7 +888,7 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 text-[#1A73E8] hover:text-[#1557B0] font-semibold"
                               >
-                                Ver en Catálogo
+                                {tr('Ver en Catálogo', 'View in Catalog')}
                                 <ExternalLink className="w-3 h-3" />
                               </a>
                             )}

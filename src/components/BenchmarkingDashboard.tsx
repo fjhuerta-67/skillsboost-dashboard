@@ -1,5 +1,6 @@
 import React from 'react';
 import { BenchmarkingStats } from '../types';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   Trophy,
   BarChart3,
@@ -37,29 +38,41 @@ export const BenchmarkingDashboard: React.FC<BenchmarkingDashboardProps> = ({
   stats,
   isLoading,
 }) => {
+  const { lang, locale, tr, tLabel, tData } = useLanguage();
+  void tLabel;
+
   if (isLoading || !stats) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[450px] space-y-4">
         <div className="w-12 h-12 border-4 border-[#FEF7E0] border-t-[#FBBC04] rounded-full animate-spin" />
         <p className="text-[#5F6368] text-sm font-medium">
-          Comparando eficiencia, velocidad y participación entre equipos...
+          {tr(
+            'Comparando eficiencia, velocidad y participación entre equipos...',
+            'Comparing team efficiency, velocity, and active participation...'
+          )}
         </p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-8 animate-fadeIn">
+    <div className="space-y-8 animate-fadeIn" data-lang={lang}>
       {/* Header */}
       <div className="google-card p-6 border-l-4 border-l-[#FBBC04]">
         <span className="text-[11px] font-bold uppercase tracking-wider text-[#B06000] bg-[#FEF7E0] px-2.5 py-0.5 rounded-full">
-          Evaluación Comparativa Organizacional
+          {tr('Evaluación Comparativa Organizacional', 'Organizational Benchmarking')}
         </span>
         <h2 className="text-xl font-bold text-[#202124] mt-2">
-          Comparador Ejecutivo de Equipos y Análisis de Fricción en Laboratorios
+          {tr(
+            'Comparador Ejecutivo de Equipos y Análisis de Fricción en Laboratorios',
+            'Executive Team Benchmarking & Lab Friction Analysis'
+          )}
         </h2>
         <p className="text-xs text-[#5F6368] mt-1">
-          Compara lado a lado las {stats.rankings.length} unidades en participación activa, horas promedio e índice de eficiencia técnica.
+          {tr(
+            `Compara lado a lado las ${stats.rankings.length.toLocaleString(locale)} unidades en participación activa, horas promedio e índice de eficiencia técnica.`,
+            `Side-by-side comparison across all ${stats.rankings.length.toLocaleString(locale)} business units on active participation, average hours, and technical efficiency index.`
+          )}
         </p>
       </div>
 
@@ -69,18 +82,18 @@ export const BenchmarkingDashboard: React.FC<BenchmarkingDashboardProps> = ({
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#4285F4]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Promedio Org: Horas / Miembro
+              {tr('Promedio Org: Horas / Miembro', 'Org Avg: Hours / Member')}
             </span>
             <div className="p-2 rounded-xl bg-[#E8F0FE] text-[#1A73E8]">
               <Clock className="w-4 h-4" />
             </div>
           </div>
           <div className="text-3xl font-bold text-[#202124]">
-            {stats.orgAvgHoursPerMember}{' '}
-            <span className="text-lg font-normal text-[#5F6368]">hrs</span>
+            {stats.orgAvgHoursPerMember.toLocaleString(locale)}{' '}
+            <span className="text-lg font-normal text-[#5F6368]">{tr('hrs', 'hrs')}</span>
           </div>
           <div className="mt-2 text-xs text-[#5F6368]">
-            Línea base promedio entre todos los equipos
+            {tr('Línea base promedio entre todos los equipos', 'Average baseline across all teams')}
           </div>
         </div>
 
@@ -88,7 +101,7 @@ export const BenchmarkingDashboard: React.FC<BenchmarkingDashboardProps> = ({
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#34A853]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Promedio Org: Participación
+              {tr('Promedio Org: Participación', 'Org Avg: Participation')}
             </span>
             <div className="p-2 rounded-xl bg-[#E6F4EA] text-[#1E8E3E]">
               <Gauge className="w-4 h-4" />
@@ -96,7 +109,7 @@ export const BenchmarkingDashboard: React.FC<BenchmarkingDashboardProps> = ({
           </div>
           <div className="text-3xl font-bold text-[#137333]">{stats.orgAvgAdoptionRate}%</div>
           <div className="mt-2 text-xs text-[#5F6368]">
-            % promedio de plantilla activa por gerencia
+            {tr('% promedio de plantilla activa por gerencia', 'Average % of active roster per unit')}
           </div>
         </div>
 
@@ -104,7 +117,7 @@ export const BenchmarkingDashboard: React.FC<BenchmarkingDashboardProps> = ({
           <div className="absolute top-0 left-0 right-0 h-1 bg-[#9334E6]" />
           <div className="flex items-center justify-between text-[#5F6368] mb-2">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Promedio Org: Aprobación
+              {tr('Promedio Org: Aprobación', 'Org Avg: Pass Rate')}
             </span>
             <div className="p-2 rounded-xl bg-[#F3E8FD] text-[#9334E6]">
               <CheckCircle2 className="w-4 h-4" />
@@ -112,7 +125,10 @@ export const BenchmarkingDashboard: React.FC<BenchmarkingDashboardProps> = ({
           </div>
           <div className="text-3xl font-bold text-[#7627BB]">{stats.orgAvgPassRate}%</div>
           <div className="mt-2 text-xs text-[#5F6368]">
-            Efectividad técnica en evaluaciones y labs
+            {tr(
+              'Efectividad técnica en evaluaciones y labs',
+              'Technical effectiveness in assessments & labs'
+            )}
           </div>
         </div>
       </div>
@@ -121,20 +137,30 @@ export const BenchmarkingDashboard: React.FC<BenchmarkingDashboardProps> = ({
       <div className="google-card p-6">
         <h3 className="text-base font-bold text-[#202124] flex items-center gap-2">
           <BarChart3 className="w-4 h-4 text-[#1A73E8]" />
-          Comparativa Lado a Lado: Índice de Eficiencia vs. % de Participación
+          {tr(
+            'Comparativa Lado a Lado: Índice de Eficiencia vs. % de Participación',
+            'Side-by-Side Comparison: Efficiency Index vs. Participation %'
+          )}
         </h3>
         <p className="text-xs text-[#5F6368] mt-0.5 mb-6">
-          El Índice de Eficiencia (0–100) pondera participación activa (40%), velocidad en horas (35%) y calidad de aprobación (25%)
+          {tr(
+            'El Índice de Eficiencia (0–100) pondera participación activa (40%), velocidad en horas (35%) y calidad de aprobación (25%)',
+            'The Efficiency Index (0–100) weights active participation (40%), hour velocity (35%), and pass quality (25%)'
+          )}
         </p>
 
         <div className="h-80 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
-              data={stats.rankings.map((r) => ({
-                ...r,
-                shortName:
-                  r.team_name.length > 18 ? `${r.team_name.slice(0, 18)}…` : r.team_name,
-              }))}
+              data={stats.rankings.map((r) => {
+                const displayTeam = tData(r.team_name);
+                return {
+                  ...r,
+                  displayTeam,
+                  shortName:
+                    displayTeam.length > 18 ? `${displayTeam.slice(0, 18)}…` : displayTeam,
+                };
+              })}
               margin={{ top: 10, right: 20, left: 0, bottom: 35 }}
             >
               <CartesianGrid strokeDasharray="3 3" stroke="#E8EAED" />
@@ -147,7 +173,12 @@ export const BenchmarkingDashboard: React.FC<BenchmarkingDashboardProps> = ({
                 interval={0}
               />
               <YAxis stroke="#5F6368" fontSize={11} domain={[0, 100]} />
-              <Tooltip contentStyle={TOOLTIP_STYLE} />
+              <Tooltip
+                contentStyle={TOOLTIP_STYLE}
+                labelFormatter={(_label, payload) =>
+                  payload?.[0]?.payload?.displayTeam || _label
+                }
+              />
               <Legend
                 formatter={(v) => (
                   <span className="text-xs text-[#3C4043] font-medium">{v}</span>
@@ -155,13 +186,13 @@ export const BenchmarkingDashboard: React.FC<BenchmarkingDashboardProps> = ({
               />
               <Bar
                 dataKey="efficiencyScore"
-                name="Índice de Eficiencia (0-100)"
+                name={tr('Índice de Eficiencia (0-100)', 'Efficiency Index (0–100)')}
                 fill="#4285F4"
                 radius={[6, 6, 0, 0]}
               />
               <Bar
                 dataKey="participationRate"
-                name="% Participación Activa"
+                name={tr('% Participación Activa', 'Active Participation %')}
                 fill="#34A853"
                 radius={[6, 6, 0, 0]}
               />
@@ -177,7 +208,10 @@ export const BenchmarkingDashboard: React.FC<BenchmarkingDashboardProps> = ({
           <div className="p-6 border-b border-[#E8EAED]">
             <h3 className="text-base font-bold text-[#202124] flex items-center gap-2">
               <Trophy className="w-4 h-4 text-[#FBBC04]" />
-              Clasificación General entre Unidades / Gerencias
+              {tr(
+                'Clasificación General entre Unidades / Gerencias',
+                'Overall Standings Across Business Units & Teams'
+              )}
             </h3>
           </div>
 
@@ -185,13 +219,15 @@ export const BenchmarkingDashboard: React.FC<BenchmarkingDashboardProps> = ({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-[#E8EAED] bg-[#F8FAFD] text-[10px] font-semibold text-[#5F6368] uppercase tracking-wider">
-                  <th className="py-3 px-4">Rank</th>
-                  <th className="py-3 px-4">Equipo</th>
-                  <th className="py-3 px-4 text-center">Activos / Total</th>
-                  <th className="py-3 px-4 text-center">Hrs / Miembro</th>
-                  <th className="py-3 px-4 text-center">Hrs / Activo</th>
-                  <th className="py-3 px-4 text-center">Aprobación</th>
-                  <th className="py-3 px-4 text-right">Eficiencia</th>
+                  <th className="py-3 px-4">{tr('Rank', 'Rank')}</th>
+                  <th className="py-3 px-4">{tr('Equipo', 'Team')}</th>
+                  <th className="py-3 px-4 text-center">
+                    {tr('Activos / Total', 'Active / Total')}
+                  </th>
+                  <th className="py-3 px-4 text-center">{tr('Hrs / Miembro', 'Hrs / Member')}</th>
+                  <th className="py-3 px-4 text-center">{tr('Hrs / Activo', 'Hrs / Active')}</th>
+                  <th className="py-3 px-4 text-center">{tr('Aprobación', 'Pass Rate')}</th>
+                  <th className="py-3 px-4 text-right">{tr('Eficiencia', 'Efficiency')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E8EAED] text-xs">
@@ -206,19 +242,23 @@ export const BenchmarkingDashboard: React.FC<BenchmarkingDashboardProps> = ({
                         ? '🥉'
                         : `#${row.rank}`}
                     </td>
-                    <td className="py-3 px-4 font-semibold text-[#202124]">{row.team_name}</td>
+                    <td className="py-3 px-4 font-semibold text-[#202124]">
+                      {tData(row.team_name)}
+                    </td>
                     <td className="py-3 px-4 text-center font-mono text-[#3C4043]">
-                      <span className="text-[#137333] font-bold">{row.activeLearners}</span> /{' '}
-                      {row.member_count}{' '}
+                      <span className="text-[#137333] font-bold">
+                        {row.activeLearners.toLocaleString(locale)}
+                      </span>{' '}
+                      / {row.member_count.toLocaleString(locale)}{' '}
                       <span className="text-[10px] text-[#5F6368]">
                         ({row.participationRate}%)
                       </span>
                     </td>
                     <td className="py-3 px-4 text-center font-bold text-[#1A73E8]">
-                      {row.avgHoursPerMember}h
+                      {row.avgHoursPerMember.toLocaleString(locale)}h
                     </td>
                     <td className="py-3 px-4 text-center font-mono text-[#3C4043]">
-                      {row.avgHoursPerActiveLearner}h
+                      {row.avgHoursPerActiveLearner.toLocaleString(locale)}h
                     </td>
                     <td className="py-3 px-4 text-center font-semibold text-[#202124]">
                       {row.passRate}%
@@ -233,7 +273,7 @@ export const BenchmarkingDashboard: React.FC<BenchmarkingDashboardProps> = ({
                             : 'bg-[#F1F3F4] text-[#5F6368] border-[#DADCE0]'
                         }`}
                       >
-                        {row.efficiencyScore} pts
+                        {row.efficiencyScore} {tr('pts', 'pts')}
                       </span>
                     </td>
                   </tr>
@@ -247,10 +287,13 @@ export const BenchmarkingDashboard: React.FC<BenchmarkingDashboardProps> = ({
         <div className="google-card p-6">
           <h3 className="text-base font-bold text-[#202124] flex items-center gap-2">
             <Flame className="w-4 h-4 text-[#EA4335]" />
-            Índice de Fricción en Laboratorios
+            {tr('Índice de Fricción en Laboratorios', 'Lab Friction Index')}
           </h3>
           <p className="text-xs text-[#5F6368] mt-0.5 mb-4">
-            Detecta laboratorios con mayor tiempo invertido o intentos fallidos
+            {tr(
+              'Detecta laboratorios con mayor tiempo invertido o intentos fallidos',
+              'Identifies hands-on labs with extended completion times or failed attempts'
+            )}
           </p>
 
           <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
@@ -269,18 +312,24 @@ export const BenchmarkingDashboard: React.FC<BenchmarkingDashboardProps> = ({
                         : 'bg-[#E6F4EA] text-[#137333] border-[#CEEAD6]'
                     }`}
                   >
-                    Fricción {lab.frictionLevel}
+                    {tr(
+                      `Fricción ${lab.frictionLevel}`,
+                      `${tData(lab.frictionLevel)} Friction`
+                    )}
                   </span>
                   <span className="text-[11px] font-mono font-semibold text-[#1A73E8]">
-                    {lab.avgActualMinutes} min reales
+                    {lab.avgActualMinutes.toLocaleString(locale)} {tr('min reales', 'actual min')}
                   </span>
                 </div>
                 <h4 className="text-xs font-semibold text-[#202124] line-clamp-2">{lab.name}</h4>
                 <div className="flex items-center justify-between text-[10px] text-[#5F6368] pt-1">
                   <span>
-                    {lab.attempts} intentos ({lab.failCount} no aprob.)
+                    {lab.attempts.toLocaleString(locale)} {tr('intentos', 'attempts')} (
+                    {lab.failCount.toLocaleString(locale)} {tr('no aprob.', 'failed')})
                   </span>
-                  <span className="font-semibold text-[#3C4043]">Prom: {lab.avgScore}%</span>
+                  <span className="font-semibold text-[#3C4043]">
+                    {tr('Prom:', 'Avg:')} {lab.avgScore}%
+                  </span>
                 </div>
               </div>
             ))}

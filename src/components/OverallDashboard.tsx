@@ -94,15 +94,27 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
           <div className="text-3xl font-bold text-[#202124] tracking-tight">
             {stats.totalTrainingsTaken.toLocaleString(locale)}
           </div>
-          <div className="mt-2 flex items-center text-xs text-[#5F6368] space-x-1">
+          <div className="mt-2 flex flex-wrap items-center text-xs text-[#5F6368] gap-x-1.5 gap-y-0.5">
             <span className="text-[#137333] font-semibold">
               {stats.totalCompletions.toLocaleString(locale)} {tr('aprobadas', 'completed')}
             </span>
             <span>•</span>
             <span>
-              {(stats.totalTrainingsTaken - stats.totalCompletions).toLocaleString(locale)}{' '}
+              {(
+                stats.inProgressCount ??
+                Math.max(0, stats.totalTrainingsTaken - stats.totalCompletions - (stats.failedCount || 0))
+              ).toLocaleString(locale)}{' '}
               {tr('en curso', 'in progress')}
             </span>
+            {(stats.failedCount || 0) > 0 && (
+              <>
+                <span>•</span>
+                <span className="text-[#C5221F]">
+                  {(stats.failedCount || 0).toLocaleString(locale)}{' '}
+                  {tr('no aprob.', 'not passed')}
+                </span>
+              </>
+            )}
           </div>
         </div>
 
@@ -253,8 +265,7 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
             {stats.officialAcceptedInvitations !== undefined && (
               <div>
                 <span className="text-[#5F6368] block text-[10px] uppercase font-semibold">
-                  {tr('Inv. Aceptadas (Hist.', 'Accepted Inv. (Hist.')} 2020–
-                  {String(stats.currentYearLabel || '2026').slice(-2)})
+                  {tr('Inv. Aceptadas (Acumulado)', 'Accepted Inv. (All-Time)')}
                 </span>
                 <span className="font-bold text-[#137333] text-sm">
                   {stats.officialAcceptedInvitations.toLocaleString(locale)}
@@ -454,7 +465,7 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
                     </span>
                   </div>
                   <h4 className="text-sm font-semibold text-[#202124] line-clamp-2 leading-snug">
-                    {training.name}
+                    {tData(training.name)}
                   </h4>
                 </div>
 
@@ -516,7 +527,7 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
                   {tr('Capacitaciones Completadas', 'Completed Trainings')}
                 </th>
                 <th className="py-3.5 px-6 text-center">
-                  {tr('Evaluaciones Aprobadas', 'Passed Assessments')}
+                  {tr('Labs y Evaluaciones', 'Labs & Assessments')}
                 </th>
                 <th className="py-3.5 px-6 text-center">{tr('Horas Totales', 'Total Hours')}</th>
                 <th className="py-3.5 px-6 text-right">{tr('Detalle', 'Details')}</th>
@@ -533,14 +544,22 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
                   </td>
                 </tr>
               ) : (
-                filteredLearners.map((learner, idx) => (
+                filteredLearners.map((learner, idx) => {
+                  const actualRank = learner.rank ?? idx + 1;
+                  return (
                   <tr
                     key={learner.email}
                     onClick={() => onSelectMember(learner.email)}
                     className="hover:bg-[#F8FAFD] cursor-pointer transition-colors group"
                   >
                     <td className="py-3.5 px-6 font-mono text-[#5F6368] font-semibold">
-                      {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}
+                      {actualRank === 1
+                        ? '🥇'
+                        : actualRank === 2
+                        ? '🥈'
+                        : actualRank === 3
+                        ? '🥉'
+                        : `#${actualRank}`}
                     </td>
                     <td className="py-3.5 px-6">
                       <div className="font-semibold text-[#202124] group-hover:text-[#1A73E8] transition-colors">
@@ -574,7 +593,8 @@ export const OverallDashboard: React.FC<OverallDashboardProps> = ({
                       </button>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

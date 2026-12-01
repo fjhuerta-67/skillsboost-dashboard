@@ -144,20 +144,29 @@ export const Header: React.FC<HeaderProps> = ({
             <span>{tr('Manuales', 'Manuals')}</span>
           </button>
 
-          {/* API Settings Button */}
-          {!runtimeInfo?.lockSettings && (
-            <button
-              onClick={onOpenSettings}
-              className="flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-white hover:bg-[#F8F9FA] text-[#3C4043] border border-[#DADCE0] hover:border-[#BDC1C6] transition-all shadow-2xs cursor-pointer"
-              title={tr(
-                'Configurar Claves API y Slug de Organización',
-                'Configure API Keys & Organization Slug'
-              )}
-            >
-              <Settings className="w-3.5 h-3.5 text-[#5F6368]" />
-              <span>{tr('Claves API', 'API Keys')}</span>
-            </button>
-          )}
+          {/* API Settings / Contracted Licenses Button */}
+          <button
+            onClick={onOpenSettings}
+            className="flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-white hover:bg-[#F8F9FA] text-[#3C4043] border border-[#DADCE0] hover:border-[#BDC1C6] transition-all shadow-2xs cursor-pointer"
+            title={
+              runtimeInfo?.lockSettings
+                ? tr(
+                    'Ajustar Cupo Contractual de Licencias (Claves protegidas en Secret Manager)',
+                    'Adjust Contracted License Pool (API Keys secured in Secret Manager)'
+                  )
+                : tr(
+                    'Configurar Claves API y Cupo de Licencias',
+                    'Configure API Keys & Contracted License Pool'
+                  )
+            }
+          >
+            <Settings className="w-3.5 h-3.5 text-[#5F6368]" />
+            <span>
+              {runtimeInfo?.lockSettings
+                ? tr('Licencias', 'Licenses')
+                : tr('Claves API', 'API Keys')}
+            </span>
+          </button>
 
           {/* Sync / Refresh Button */}
           <button

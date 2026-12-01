@@ -23,7 +23,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [lockedInCloud, setLockedInCloud] = useState(false);
   const [orgInput, setOrgInput] = useState('');
   const [baseUrl, setBaseUrl] = useState('https://www.skills.google/api/v2');
-  const [contractedLicenses, setContractedLicenses] = useState<number>(2000);
+  const [contractedLicensesInput, setContractedLicensesInput] = useState<string>('2000');
 
   const [isTesting, setIsTesting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -47,7 +47,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             setLockedInCloud(Boolean(data.config.lockedInCloud));
             setOrgInput(data.config.organizationSlug || '');
             setBaseUrl(data.config.baseUrl || 'https://www.skills.google/api/v2');
-            setContractedLicenses(Number(data.config.contractedLicenses) || 2000);
+            setContractedLicensesInput(String(Number(data.config.contractedLicenses) || 2000));
           }
         })
         .catch((err) => console.error('Failed to load settings:', err));
@@ -88,6 +88,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
+  const parsedPool = Math.round(Number(contractedLicensesInput));
+  const canSaveConfig = Number.isFinite(parsedPool) && parsedPool >= 1;
+  const canTestApi = !lockedInCloud && Boolean(accessKey.trim() && (secretKey.trim() || hasSecretKey));
+  const canSyncLive = lockedInCloud || canTestApi;
+
   const handleSaveConfig = async (triggerSync: boolean) => {
     setIsSaving(true);
     try {
@@ -98,7 +103,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           secretKey: secretKey.trim(),
           organizationSlug: cleanSlug,
           baseUrl: baseUrl.trim(),
-          contractedLicenses: Number(contractedLicenses) || 2000,
+          contractedLicenses: canSaveConfig ? parsedPool : 2000,
         },
         triggerSync
       );
@@ -109,8 +114,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setIsSaving(false);
     }
   };
-
-  const canTestOrSave = Boolean(accessKey && (secretKey || hasSecretKey));
 
   return (
     <div className="fixed inset-0 z-50 bg-[#202124]/45 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn">
@@ -260,8 +263,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type="number"
               min={1}
               step={10}
-              value={contractedLicenses}
-              onChange={(e) => setContractedLicenses(Math.max(1, Number(e.target.value) || 2000))}
+              value={contractedLicensesInput}
+              onChange={(e) => setContractedLicensesInput(e.target.value)}
+              onBlur={() => {
+                const n = Math.round(Number(contractedLicensesInput));
+                if (!Number.isFinite(n) || n < 1) {
+                  setContractedLicensesInput('2000');
+                } else {
+                  setContractedLicensesInput(String(n));
+                }
+              }}
               className="w-full bg-white border border-[#DADCE0] rounded-xl px-3.5 py-2.5 text-xs font-mono text-[#202124] placeholder-[#9AA0A6] focus:outline-none focus:border-[#1A73E8] focus:ring-2 focus:ring-[#E8F0FE]"
             />
             <p className="text-[11px] text-[#5F6368] leading-relaxed">
@@ -299,19 +310,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {/* Connection Test Button */}
           <div className="flex items-center justify-between pt-1">
-            <button
-              type="button"
-              onClick={handleTestConnection}
-              disabled={isTesting || !canTestOrSave}
-              className="flex items-center space-x-1.5 px-3.5 py-2 rounded-full bg-[#F1F3F4] hover:bg-[#E8EAED] text-[#3C4043] border border-[#DADCE0] text-xs font-medium transition-colors disabled:opacity-40 cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isTesting ? 'animate-spin' : ''}`} />
-              <span>
-                {isTesting
-                  ? tr('Probando Autenticación...', 'Testing Authentication...')
-                  : tr('Probar Conexión', 'Test Connection')}
-              </span>
-            </button>
+            {!lockedInCloud ? (
+              <button
+                type="button"
+                onClick={handleTestConnection}
+                disabled={isTesting || !canTestApi}
+                className="flex items-center space-x-1.5 px-3.5 py-2 rounded-full bg-[#F1F3F4] hover:bg-[#E8EAED] text-[#3C4043] border border-[#DADCE0] text-xs font-medium transition-colors disabled:opacity-40 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isTesting ? 'animate-spin' : ''}`} />
+                <span>
+                  {isTesting
+                    ? tr('Probando Autenticación...', 'Testing Authentication...')
+                    : tr('Probar Conexión', 'Test Connection')}
+                </span>
+              </button>
+            ) : (
+              <span />
+            )}
 
             {!lockedInCloud && (
               <button
@@ -338,7 +353,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
           <button
             onClick={() => handleSaveConfig(false)}
-            disabled={isSaving || !canTestOrSave}
+            disabled={isSaving || !canSaveConfig}
             className="flex items-center space-x-1.5 px-4 py-2 rounded-full bg-white hover:bg-[#F1F3F4] text-[#3C4043] border border-[#DADCE0] text-xs font-semibold transition-all disabled:opacity-50 cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" />
@@ -346,7 +361,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
           <button
             onClick={() => handleSaveConfig(true)}
-            disabled={isSaving || !canTestOrSave}
+            disabled={isSaving || !canSaveConfig || !canSyncLive}
             className="flex items-center space-x-1.5 px-5 py-2 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] text-white text-xs font-semibold shadow-sm transition-all disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />

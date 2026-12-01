@@ -42,6 +42,7 @@ async function startServer() {
   await storage.init();
 
   const app = express();
+  app.set('trust proxy', true);
   const PORT = parseInt(process.env.PORT || '3000', 10);
 
   // Cloud Run / Kubernetes liveness & readiness probe (always unauthenticated)
@@ -79,6 +80,7 @@ async function startServer() {
         }
       }
       const refreshed = await storage.refreshFromCloudIfNeeded(true);
+      if (refreshed) geminiAgent.clearCaches();
       const status = await storage.getSyncStatus();
       return res.json({ ok: true, refreshed, counts: status.counts });
     } catch (err: any) {
@@ -185,6 +187,7 @@ async function startServer() {
         storage.saveApiConfig({
           ...(parsedLicenses ? { contractedLicenses: parsedLicenses } : {}),
         });
+        geminiAgent.clearCaches();
         await storage.flushCloudPersist();
         return res.json({ ok: true, config: storage.getMaskedApiConfig() });
       }
@@ -209,6 +212,7 @@ async function startServer() {
         baseUrl: baseUrl?.trim() || currentCfg.baseUrl || 'https://www.skills.google/api/v2',
         ...(parsedLicenses ? { contractedLicenses: parsedLicenses } : {}),
       });
+      geminiAgent.clearCaches();
       await storage.flushCloudPersist();
       res.json({ ok: true, config: storage.getMaskedApiConfig() });
     } catch (err: any) {
@@ -287,6 +291,7 @@ async function startServer() {
 
       if (!canRunLive) {
         const status = await syncService.sync({ forceDemo: true });
+        geminiAgent.clearCaches();
         return res.json({ ok: true, async: false, status });
       }
 
@@ -304,6 +309,7 @@ async function startServer() {
       // Run in background so large enterprise org reports do not hit HTTP request timeouts
       syncService
         .sync({ forceDemo: false, startDate, endDate })
+        .then(() => geminiAgent.clearCaches())
         .catch((err) => console.error('Background sync error:', err));
 
       res.json({ ok: true, async: true, status: initialStatus });
@@ -495,11 +501,13 @@ async function startServer() {
       const lang = resolveRequestLang(req);
       const isEn = lang === 'en';
       const escapeCsv = (val: unknown) => {
-        const str = val === null || val === undefined ? '' : String(val);
-        if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-          return `"${str.replace(/"/g, '""')}"`;
+        const rawStr = val === null || val === undefined ? '' : String(val);
+        const safeStr =
+          /^[=+\-@]/.test(rawStr) && !/^-\d+(\.\d+)?$/.test(rawStr) ? `'${rawStr}` : rawStr;
+        if (safeStr.includes(',') || safeStr.includes('"') || safeStr.includes('\n')) {
+          return `"${safeStr.replace(/"/g, '""')}"`;
         }
-        return str;
+        return safeStr;
       };
 
       let csvContent = '\uFEFF'; // UTF-8 BOM for Excel
@@ -1181,12 +1189,15 @@ async function startServer() {
   const resolvePublicBaseUrl = (req: express.Request): string => {
     const configured = (process.env.CLOUD_RUN_SERVICE_URL || '').trim().replace(/\/+$/, '');
     if (configured) return configured;
-    const protoHeader = String(req.headers['x-forwarded-proto'] || req.protocol || 'http')
-      .split(',')[0]
-      .trim();
     const hostHeader = String(req.headers['x-forwarded-host'] || req.get('host') || `localhost:${PORT}`)
       .split(',')[0]
       .trim();
+    const isCloudHost = Boolean(process.env.K_SERVICE) || hostHeader.endsWith('.run.app');
+    const protoHeader = isCloudHost
+      ? 'https'
+      : String(req.headers['x-forwarded-proto'] || req.protocol || 'http')
+          .split(',')[0]
+          .trim();
     return `${protoHeader}://${hostHeader}`;
   };
 
@@ -1195,6 +1206,7 @@ async function startServer() {
     res: express.Response,
     requiredScope: 'analytics:read' | 'skills:write'
   ): { ok: boolean; scopes: ('analytics:read' | 'skills:write')[] } => {
+    const isEn = resolveRequestLang(req) === 'en';
     const authHeader = String(req.headers.authorization || '').trim();
     const xApiKey = String(req.headers['x-api-key'] || '').trim();
     const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
@@ -1207,43 +1219,35 @@ async function startServer() {
       if (!check.valid) {
         res.status(401).json({
           ok: false,
-          error: 'API Key inválida o revocada. Genera una llave activa en la pestaña "API & Gemini Enterprise".',
+          error: isEn
+            ? 'Invalid or revoked API Key. Generate an active key in the "API & Gemini Enterprise" tab.'
+            : 'API Key inválida o revocada. Genera una llave activa en la pestaña "API & Gemini Enterprise".',
         });
         return { ok: false, scopes: [] };
       }
       if (!check.scopes.includes(requiredScope)) {
         res.status(403).json({
           ok: false,
-          error: `Permiso insuficiente: esta operación requiere el scope "${requiredScope}".`,
+          error: isEn
+            ? `Insufficient permissions: this operation requires scope "${requiredScope}".`
+            : `Permiso insuficiente: esta operación requiere el scope "${requiredScope}".`,
         });
         return { ok: false, scopes: [] };
       }
       return { ok: true, scopes: check.scopes };
     }
 
-    // Allow authenticated Cloud Run IAP callers (OAuth2 / OIDC Service Account) or internal UI Playground
+    // Allow authenticated Google Cloud Run IAP callers (OAuth2 / OIDC Service Account)
     const hasIapAssertion = Boolean(req.headers['x-goog-iap-jwt-assertion']);
-    const isInternalPlayground =
-      req.headers['x-playground-internal'] === 'true' && requiredScope === 'analytics:read';
-
-    if (hasIapAssertion || isInternalPlayground) {
-      const granted: ('analytics:read' | 'skills:write')[] = hasIapAssertion
-        ? ['analytics:read', 'skills:write']
-        : ['analytics:read'];
-      if (!granted.includes(requiredScope)) {
-        res.status(403).json({
-          ok: false,
-          error: `El probador interactivo sólo permite operaciones "${requiredScope}". Usa una API Key con scope "skills:write".`,
-        });
-        return { ok: false, scopes: [] };
-      }
-      return { ok: true, scopes: granted };
+    if (hasIapAssertion) {
+      return { ok: true, scopes: ['analytics:read', 'skills:write'] };
     }
 
     res.status(401).json({
       ok: false,
-      error:
-        'Autenticación requerida: envía "Authorization: Bearer sbk_..." (o "X-API-Key") o conecta mediante OAuth/OIDC con Cloud Run IAP.',
+      error: isEn
+        ? 'Authentication required: send "Authorization: Bearer sbk_..." (or "X-API-Key") or connect via OAuth/OIDC with Cloud Run IAP.'
+        : 'Autenticación requerida: envía "Authorization: Bearer sbk_..." (o "X-API-Key") o conecta mediante OAuth/OIDC con Cloud Run IAP.',
     });
     return { ok: false, scopes: [] };
   };
@@ -1308,6 +1312,56 @@ async function startServer() {
       res.json({ ok: true, keys });
     } catch (err: any) {
       res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // Internal UI Playground endpoint (protected by Dashboard Basic Auth / IAP, never exposed as an unauthenticated header bypass)
+  app.post('/api/admin/playground', async (req, res) => {
+    try {
+      const lang = resolveRequestLang(req);
+      const isEn = lang === 'en';
+      const { toolName, args, apiKey } = req.body || {};
+      const { AGENT_TOOLS_CATALOG, executeAgentTool } = await import('./src/lib/agent-api');
+      const toolDef = AGENT_TOOLS_CATALOG.find((t) => t.name === String(toolName || ''));
+      if (!toolDef) {
+        return res.status(400).json({
+          ok: false,
+          error: isEn ? `Unknown tool: ${toolName}` : `Herramienta desconocida: ${toolName}`,
+        });
+      }
+
+      const trimmedKey = String(apiKey || '').trim();
+      if (trimmedKey) {
+        const check = storage.verifyAgentApiKey(trimmedKey);
+        if (!check.valid) {
+          return res.status(401).json({
+            ok: false,
+            error: isEn
+              ? 'Invalid or revoked API Key provided in Playground.'
+              : 'La API Key ingresada en el probador es inválida o fue revocada.',
+          });
+        }
+        if (!check.scopes.includes(toolDef.requiredScope)) {
+          return res.status(403).json({
+            ok: false,
+            error: isEn
+              ? `Insufficient scope: tool "${toolDef.name}" requires "${toolDef.requiredScope}".`
+              : `Scope insuficiente: la herramienta "${toolDef.name}" requiere "${toolDef.requiredScope}".`,
+          });
+        }
+      } else if (toolDef.requiredScope !== 'analytics:read') {
+        return res.status(403).json({
+          ok: false,
+          error: isEn
+            ? `Write operations require pasting an active API Key with scope "${toolDef.requiredScope}".`
+            : `Las operaciones de escritura requieren pegar una API Key activa con scope "${toolDef.requiredScope}".`,
+        });
+      }
+
+      const data = await executeAgentTool(toolDef.name, { ...(args || {}), lang });
+      return res.json({ ok: true, tool: toolDef.name, data });
+    } catch (err: any) {
+      return res.status(500).json({ ok: false, error: err.message });
     }
   });
 
@@ -1468,6 +1522,16 @@ async function startServer() {
   // Remote Model Context Protocol (MCP) Streamable HTTP Endpoint
   app.get('/mcp', (req, res) => {
     const lang = resolveRequestLang(req);
+    const acceptHeader = String(req.headers.accept || '').toLowerCase();
+    if (acceptHeader.includes('text/event-stream')) {
+      res.setHeader('Allow', 'POST');
+      return res.status(405).json({
+        error:
+          lang === 'en'
+            ? 'Method Not Allowed: standalone SSE stream is not offered; send JSON-RPC 2.0 via POST /mcp.'
+            : 'Method Not Allowed: este servidor no ofrece flujo SSE independiente; envía JSON-RPC 2.0 vía POST /mcp.',
+      });
+    }
     res.status(200).json({
       protocol: 'mcp-streamable-http',
       version: '2025-03-26',
@@ -1508,11 +1572,15 @@ async function startServer() {
       const body = req.body || {};
       const rpcId = body.id ?? `a2a-${Date.now()}`;
       const params = body.params || body;
+      const rawMsg = params?.message;
       const textPart =
-        params?.message?.parts?.find((p: any) => p?.text)?.text ||
-        params?.message ||
-        params?.input ||
-        params?.question ||
+        (Array.isArray(rawMsg?.parts)
+          ? rawMsg.parts.find((p: any) => typeof p?.text === 'string')?.text
+          : '') ||
+        (typeof rawMsg?.text === 'string' ? rawMsg.text : '') ||
+        (typeof rawMsg === 'string' ? rawMsg : '') ||
+        (typeof params?.input === 'string' ? params.input : '') ||
+        (typeof params?.question === 'string' ? params.question : '') ||
         '';
 
       if (!String(textPart).trim()) {

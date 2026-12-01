@@ -126,12 +126,15 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
   );
 
   useEffect(() => {
+    let cancelled = false;
     if (selectedMemberEmail) {
       setLoadingMember(true);
+      setMemberDrilldown(null);
       setAiSummary(null);
       fetch(`/api/analytics/members/${encodeURIComponent(selectedMemberEmail)}`)
         .then((res) => res.json())
         .then((data) => {
+          if (cancelled) return;
           if (data.ok && data.member) {
             setMemberDrilldown(data.member);
             if (data.member.team_slug) {
@@ -139,12 +142,19 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
             }
           }
         })
-        .catch((err) => console.error('Failed to load member drilldown:', err))
-        .finally(() => setLoadingMember(false));
+        .catch((err) => {
+          if (!cancelled) console.error('Failed to load member drilldown:', err);
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingMember(false);
+        });
     } else {
       setMemberDrilldown(null);
       setAiSummary(null);
     }
+    return () => {
+      cancelled = true;
+    };
   }, [selectedMemberEmail]);
 
   useEffect(() => {
@@ -457,7 +467,13 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                     className="hover:bg-[#F8FAFD] cursor-pointer transition-colors group"
                   >
                     <td className="py-3.5 px-6 font-mono font-semibold text-[#5F6368]">
-                      {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}
+                      {member.completedCount > 0 && idx === 0
+                        ? '🥇'
+                        : member.completedCount > 0 && idx === 1
+                        ? '🥈'
+                        : member.completedCount > 0 && idx === 2
+                        ? '🥉'
+                        : `#${idx + 1}`}
                     </td>
                     <td className="py-3.5 px-6 font-semibold text-[#202124] group-hover:text-[#1A73E8] transition-colors">
                       {member.name}
@@ -828,7 +844,17 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                     )}
                   </h4>
                   <div className="space-y-3">
-                    {memberDrilldown.activities.map((act, i) => (
+                    {memberDrilldown.activities.map((act, i) => {
+                      const isActPassed =
+                        String(act.Passed || '').toLowerCase() === 'true' ||
+                        String(act.Passed || '') === '1';
+                      const isActFinished =
+                        isActPassed || Boolean((act['Date completed'] || '').trim());
+                      const hasGradedScore =
+                        isActFinished &&
+                        act['Maximum Score'] !== undefined &&
+                        Number(act['Maximum Score']) > 0;
+                      return (
                       <div
                         key={act.id || i}
                         className="p-4 rounded-2xl bg-[#F8FAFD] border border-[#E8EAED] hover:border-[#AECBFA] hover:bg-white transition-all flex flex-col space-y-2"
@@ -849,10 +875,14 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                           </div>
 
                           <div>
-                            {act.Passed === 'true' ? (
+                            {isActPassed ? (
                               <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#E6F4EA] text-[#137333] border border-[#CEEAD6]">
                                 <CheckCircle2 className="w-3 h-3" />
                                 {tr('Aprobado', 'Passed')}
+                              </span>
+                            ) : isActFinished ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FCE8E6] text-[#C5221F] border border-[#FAD2CF]">
+                                {tr('No Aprobado', 'Not Passed')}
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F1F3F4] text-[#5F6368] border border-[#DADCE0]">
@@ -864,10 +894,16 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
 
                         <div className="flex flex-wrap items-center justify-between text-[11px] text-[#5F6368] pt-2 border-t border-[#E8EAED] gap-2">
                           <div>
-                            {tr('Calificación:', 'Score:')}{' '}
-                            <span className="font-bold text-[#202124]">{act['Given Score']}</span> /{' '}
-                            {act['Maximum Score']}
-                            <span className="mx-2">•</span>
+                            {hasGradedScore && (
+                              <>
+                                {tr('Calificación:', 'Score:')}{' '}
+                                <span className="font-bold text-[#202124]">
+                                  {act['Given Score']}
+                                </span>{' '}
+                                / {act['Maximum Score']}
+                                <span className="mx-2">•</span>
+                              </>
+                            )}
                             {tr('Tiempo:', 'Time:')}{' '}
                             <span className="font-bold text-[#1A73E8]">
                               {act['Learning time (minutes)']} min
@@ -895,7 +931,8 @@ export const TeamDashboard: React.FC<TeamDashboardProps> = ({
                           </div>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               </>

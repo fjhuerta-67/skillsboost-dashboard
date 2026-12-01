@@ -378,98 +378,216 @@ export const MOCK_TEAMS: Team[] = [
 ];
 
 export const MOCK_MEMBERS: Member[] = [
-  // Cloud Solutions & Architecture
+  // Cloud Solutions & Architecture (5 seats: 4 active, 1 pending)
   { first_name: 'Elena', last_name: 'Rostova', email: 'elena.rostova@company.com', status: 'active', team_slug: 'cloud-architecture', team_name: 'Cloud Solutions & Architecture' },
   { first_name: 'Carlos', last_name: 'Mendez', email: 'carlos.mendez@company.com', status: 'active', team_slug: 'cloud-architecture', team_name: 'Cloud Solutions & Architecture' },
   { first_name: 'Sarah', last_name: 'Jenkins', email: 'sarah.jenkins@company.com', status: 'active', team_slug: 'cloud-architecture', team_name: 'Cloud Solutions & Architecture' },
   { first_name: 'Hiroshi', last_name: 'Tanaka', email: 'hiroshi.tanaka@company.com', status: 'active', team_slug: 'cloud-architecture', team_name: 'Cloud Solutions & Architecture' },
+  { first_name: 'Gabriel', last_name: 'Torres', email: 'gabriel.torres@company.com', status: 'pending', team_slug: 'cloud-architecture', team_name: 'Cloud Solutions & Architecture' },
 
-  // Data & AI Engineering
+  // Data & AI Engineering (6 seats: 6 active, 1 unused)
   { first_name: 'Amina', last_name: 'Al-Mansoor', email: 'amina.mansoor@company.com', status: 'active', team_slug: 'data-ai-engineering', team_name: 'Data & AI Engineering' },
   { first_name: 'Mateo', last_name: 'Silva', email: 'mateo.silva@company.com', status: 'active', team_slug: 'data-ai-engineering', team_name: 'Data & AI Engineering' },
   { first_name: 'Priya', last_name: 'Sharma', email: 'priya.sharma@company.com', status: 'active', team_slug: 'data-ai-engineering', team_name: 'Data & AI Engineering' },
-  { first_name: 'Liam', last_name: 'O\'Connor', email: 'liam.oconnor@company.com', status: 'active', team_slug: 'data-ai-engineering', team_name: 'Data & AI Engineering' },
+  { first_name: 'Liam', last_name: "O'Connor", email: 'liam.oconnor@company.com', status: 'active', team_slug: 'data-ai-engineering', team_name: 'Data & AI Engineering' },
   { first_name: 'Wei', last_name: 'Chen', email: 'wei.chen@company.com', status: 'active', team_slug: 'data-ai-engineering', team_name: 'Data & AI Engineering' },
+  { first_name: 'Natalia', last_name: 'Vargas', email: 'natalia.vargas@company.com', status: 'active', team_slug: 'data-ai-engineering', team_name: 'Data & AI Engineering' },
 
-  // Cybersecurity & Governance
+  // Cybersecurity & Governance (5 seats: 4 active, 1 pending)
   { first_name: 'Marcus', last_name: 'Vance', email: 'marcus.vance@company.com', status: 'active', team_slug: 'security-compliance', team_name: 'Cybersecurity & Governance' },
   { first_name: 'Olga', last_name: 'Petrova', email: 'olga.petrova@company.com', status: 'active', team_slug: 'security-compliance', team_name: 'Cybersecurity & Governance' },
   { first_name: 'Devon', last_name: 'Brooks', email: 'devon.brooks@company.com', status: 'active', team_slug: 'security-compliance', team_name: 'Cybersecurity & Governance' },
+  { first_name: 'Isabel', last_name: 'Navarro', email: 'isabel.navarro@company.com', status: 'active', team_slug: 'security-compliance', team_name: 'Cybersecurity & Governance' },
+  { first_name: 'Andre', last_name: 'Moreau', email: 'andre.moreau@company.com', status: 'pending', team_slug: 'security-compliance', team_name: 'Cybersecurity & Governance' },
 
-  // Platform & SRE
+  // Platform & SRE (5 seats: 5 active, 1 unused)
   { first_name: 'Kenji', last_name: 'Sato', email: 'kenji.sato@company.com', status: 'active', team_slug: 'devops-sre', team_name: 'Platform & Site Reliability (SRE)' },
   { first_name: 'Fatima', last_name: 'Zahra', email: 'fatima.zahra@company.com', status: 'active', team_slug: 'devops-sre', team_name: 'Platform & Site Reliability (SRE)' },
   { first_name: 'Alex', last_name: 'Novak', email: 'alex.novak@company.com', status: 'active', team_slug: 'devops-sre', team_name: 'Platform & Site Reliability (SRE)' },
   { first_name: 'Chloe', last_name: 'Dupont', email: 'chloe.dupont@company.com', status: 'active', team_slug: 'devops-sre', team_name: 'Platform & Site Reliability (SRE)' },
+  { first_name: 'Rafael', last_name: 'Costa', email: 'rafael.costa@company.com', status: 'active', team_slug: 'devops-sre', team_name: 'Platform & Site Reliability (SRE)' },
 
-  // Modern App Development
+  // Modern App Development (4 seats: 3 active, 1 pending)
   { first_name: 'Lucas', last_name: 'Gomez', email: 'lucas.gomez@company.com', status: 'active', team_slug: 'app-development', team_name: 'Modern App Development' },
   { first_name: 'Ananya', last_name: 'Iyer', email: 'ananya.iyer@company.com', status: 'active', team_slug: 'app-development', team_name: 'Modern App Development' },
   { first_name: 'Jordan', last_name: 'Lee', email: 'jordan.lee@company.com', status: 'active', team_slug: 'app-development', team_name: 'Modern App Development' },
+  { first_name: 'Sofia', last_name: 'Herrera', email: 'sofia.herrera@company.com', status: 'pending', team_slug: 'app-development', team_name: 'Modern App Development' },
 ];
+
+/**
+ * Deterministic PRNG so Demo Mode metrics remain 100% reproducible across resets
+ */
+function createSeededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 /**
  * Generate synthetic realistic activities over the past 90 days
  */
 export function generateMockActivities(): LearningActivity[] {
+  const rand = createSeededRandom(20261117);
   const activities: LearningActivity[] = [];
-  const now = new Date('2026-11-17T12:00:00Z').getTime();
+  // Anchor date at 2026-11-17 00:00:00 UTC-6 (06:00:00 UTC)
+  const anchorUtcMidnightLocal = Date.UTC(2026, 10, 17, 6, 0, 0);
   const dayMs = 24 * 60 * 60 * 1000;
 
-  // Curated activity patterns matching team specializations
-  const memberActivityProfiles: Record<string, { courses: string[]; completionsMultiplier: number }> = {
-    'amina.mansoor@company.com': {
-      courses: ['gcp-genai-gemini-fundamentals', 'gcp-prompt-engineering-agentic', 'gcp-vertex-ai-pipelines', 'gcp-bigquery-ml-lab', 'gcp-bigquery-lakehouse'],
-      completionsMultiplier: 2.2,
-    },
-    'priya.sharma@company.com': {
-      courses: ['gcp-bigquery-lakehouse', 'gcp-bigquery-ml-lab', 'gcp-vertex-ai-pipelines', 'gcp-genai-gemini-fundamentals'],
-      completionsMultiplier: 1.8,
-    },
-    'elena.rostova@company.com': {
-      courses: ['gcp-pro-architect-cert-prep', 'gcp-gke-foundations', 'gcp-security-iam-kms', 'gcp-cloud-run-microservices'],
-      completionsMultiplier: 2.0,
-    },
-    'kenji.sato@company.com': {
-      courses: ['gcp-gke-foundations', 'gcp-terraform-iac', 'gcp-devops-sre-observability', 'gcp-cloud-run-microservices'],
-      completionsMultiplier: 1.9,
-    },
-    'marcus.vance@company.com': {
-      courses: ['gcp-security-iam-kms', 'gcp-gke-foundations', 'gcp-terraform-iac'],
-      completionsMultiplier: 1.5,
-    },
-    'lucas.gomez@company.com': {
-      courses: ['gcp-cloud-run-microservices', 'gcp-prompt-engineering-agentic', 'gcp-cert-pro-cloud-developer'],
-      completionsMultiplier: 1.4,
-    },
+  // Assigned seats with 0 started modules (unused active seats + pending invites)
+  const zeroActivityEmails = new Set<string>([
+    'gabriel.torres@company.com',
+    'natalia.vargas@company.com',
+    'isabel.navarro@company.com',
+    'andre.moreau@company.com',
+    'rafael.costa@company.com',
+    'sofia.herrera@company.com',
+  ]);
+
+  // Learners whose most recent activity was >30 days ago (At-Risk segment)
+  const atRiskMinDaysAgo: Record<string, number> = {
+    'hiroshi.tanaka@company.com': 42,
+    'wei.chen@company.com': 38,
+    'devon.brooks@company.com': 51,
+    'jordan.lee@company.com': 46,
   };
 
+  // Curated deduplicated activity lists matching team specializations & voucher readiness
+  const memberActivityProfiles: Record<string, string[]> = {
+    'amina.mansoor@company.com': [
+      'gcp-genai-gemini-fundamentals',
+      'gcp-prompt-engineering-agentic',
+      'gcp-vertex-ai-pipelines',
+      'gcp-vertex-rag-vector-search',
+      'gcp-adk-multiagent-lab',
+      'gcp-genai-evaluation-safety',
+      'gcp-bigquery-ml-lab',
+      'gcp-bigquery-lakehouse',
+    ],
+    'priya.sharma@company.com': [
+      'gcp-bigquery-lakehouse',
+      'gcp-bigquery-ml-lab',
+      'gcp-bigquery-foundations-lab',
+      'gcp-dataflow-streaming-pipelines',
+      'gcp-looker-semantic-bi',
+      'gcp-dataform-elt-governance',
+      'gcp-vertex-ai-pipelines',
+    ],
+    'elena.rostova@company.com': [
+      'gcp-pro-architect-cert-prep',
+      'gcp-core-infra-foundations',
+      'gcp-hybrid-vpc-load-balancing',
+      'gcp-finops-cost-optimization',
+      'gcp-gke-foundations',
+      'gcp-security-iam-kms',
+      'gcp-cloud-run-microservices',
+    ],
+    'kenji.sato@company.com': [
+      'gcp-gke-foundations',
+      'gcp-gke-autopilot-autoscaling',
+      'gcp-docker-artifact-registry',
+      'gcp-service-mesh-networking',
+      'gcp-terraform-iac',
+      'gcp-devops-sre-observability',
+      'gcp-cicd-cloud-deploy-lab',
+    ],
+    'marcus.vance@company.com': [
+      'gcp-security-iam-kms',
+      'gcp-iam-least-privilege-lab',
+      'gcp-vpc-service-controls-lab',
+      'gcp-scc-cloud-armor',
+      'gcp-gke-foundations',
+      'gcp-terraform-iac',
+    ],
+    'lucas.gomez@company.com': [
+      'gcp-cloud-run-microservices',
+      'gcp-docker-artifact-registry',
+      'gcp-prompt-engineering-agentic',
+      'gcp-adk-multiagent-lab',
+      'gcp-cert-pro-cloud-developer',
+      'gcp-cicd-cloud-deploy-lab',
+    ],
+  };
+
+  const allCatalogIds = MOCK_CATALOG.map((c) => c.content_id);
   let idCounter = 1000;
 
-  for (const member of MOCK_MEMBERS) {
-    const profile = memberActivityProfiles[member.email] || {
-      courses: MOCK_CATALOG.map((c) => c.content_id),
-      completionsMultiplier: 1.0,
-    };
+  for (let mIdx = 0; mIdx < MOCK_MEMBERS.length; mIdx++) {
+    const member = MOCK_MEMBERS[mIdx];
+    if (zeroActivityEmails.has(member.email)) continue;
 
-    const count = Math.floor((3 + Math.random() * 5) * profile.completionsMultiplier);
+    const curated = memberActivityProfiles[member.email];
+    let selectedIds: string[];
+    if (curated) {
+      selectedIds = curated;
+    } else {
+      const count = 3 + Math.floor(rand() * 4); // 3 to 6 unique modules
+      const offset = (mIdx * 5) % allCatalogIds.length;
+      selectedIds = [];
+      for (let k = 0; k < count; k++) {
+        selectedIds.push(allCatalogIds[(offset + k * 3) % allCatalogIds.length]);
+      }
+    }
 
-    for (let i = 0; i < count; i++) {
-      const courseId = profile.courses[i % profile.courses.length];
+    const minDays = atRiskMinDaysAgo[member.email] || 1;
+
+    for (let i = 0; i < selectedIds.length; i++) {
+      const courseId = selectedIds[i];
       const catalogItem = MOCK_CATALOG.find((c) => c.content_id === courseId) || MOCK_CATALOG[0];
 
-      // Stagger activities across past 90 days
-      const daysAgo = Math.floor(Math.random() * 85) + 1;
-      const startDate = new Date(now - daysAgo * dayMs - Math.random() * 10000000);
-      const isCompleted = Math.random() > 0.12; // 88% completion rate
-      const isPassed = isCompleted ? (Math.random() > 0.08 ? 'true' : 'false') : 'false';
-      const durationMinutes = catalogItem.duration ? Math.round(catalogItem.duration * (0.8 + Math.random() * 0.4)) : 60;
+      const spanDays = Math.max(10, 86 - minDays);
+      let daysAgo = minDays + Math.floor(rand() * spanDays);
+
+      // Pick realistic corporate local time (UTC-6): ~74% Mon-Fri 08:30-18:30, ~16% weeknight, ~10% weekend
+      const dayCandidate = new Date(anchorUtcMidnightLocal - daysAgo * dayMs);
+      const dow = dayCandidate.getUTCDay(); // 0 Sun .. 6 Sat at 00:00 UTC-6
+      const slotRoll = rand();
+      if ((dow === 0 || dow === 6) && slotRoll < 0.72) {
+        // Shift most weekend hits to Thursday/Friday to mirror real corporate cadence (~10% weekend)
+        daysAgo += dow === 0 ? 2 : 1;
+      }
+
+      const finalDayMidnightLocalUtc = anchorUtcMidnightLocal - daysAgo * dayMs;
+      let localHourFloat: number;
+      if (slotRoll < 0.78) {
+        // Business hours 08:30 - 18:15 local (peaks 10:00-12:00 and 15:00-17:30)
+        localHourFloat = slotRoll < 0.42 ? 9 + rand() * 3.5 : 13.5 + rand() * 4.5;
+      } else {
+        // Weeknight / evening study 19:15 - 22:30 local
+        localHourFloat = 19.25 + rand() * 3.25;
+      }
+
+      const startDate = new Date(finalDayMidnightLocalUtc + Math.round(localHourFloat * 3600 * 1000));
+      const isGradedLabOrExam =
+        catalogItem.content_type === 'Lab' || catalogItem.content_type === 'Exam';
+
+      // ~88% finished, ~12% currently in progress (only recent items can be in progress for active users)
+      const isCompleted = daysAgo > 25 ? true : rand() > 0.14;
+      // Google Skills API v2 invariant: finished Courses/Paths always have Passed='true'; Labs/Exams can fail (~9%)
+      const isPassed: 'true' | 'false' = !isCompleted
+        ? 'false'
+        : isGradedLabOrExam
+        ? rand() > 0.09
+          ? 'true'
+          : 'false'
+        : 'true';
+
+      const baseDur = catalogItem.duration || 60;
+      const durationMinutes = Math.max(15, Math.round(baseDur * (0.85 + rand() * 0.35)));
       const completedDate = new Date(startDate.getTime() + durationMinutes * 60 * 1000);
 
-      const maxScore = catalogItem.content_type === 'Lab' || catalogItem.content_type === 'Exam' ? '100.0' : '1.0';
-      const givenScore = isPassed === 'true'
-        ? (maxScore === '100.0' ? (80 + Math.floor(Math.random() * 21)).toFixed(1) : '1.0')
-        : (maxScore === '100.0' ? (30 + Math.floor(Math.random() * 40)).toFixed(1) : '0.0');
+      let maxScore = '';
+      let givenScore = '';
+      if (isCompleted && isGradedLabOrExam) {
+        maxScore = '100.0';
+        givenScore =
+          isPassed === 'true'
+            ? (82 + Math.floor(rand() * 19)).toFixed(1)
+            : (35 + Math.floor(rand() * 32)).toFixed(1);
+      }
 
       activities.push({
         id: `act-${idCounter++}`,
@@ -480,9 +598,13 @@ export function generateMockActivities(): LearningActivity[] {
         'Given Score': givenScore,
         'Maximum Score': maxScore,
         'Date started': startDate.toISOString().replace('T', ' ').substring(0, 19) + ' UTC',
-        'Date completed': isCompleted ? completedDate.toISOString().replace('T', ' ').substring(0, 19) + ' UTC' : '',
+        'Date completed': isCompleted
+          ? completedDate.toISOString().replace('T', ' ').substring(0, 19) + ' UTC'
+          : '',
         'Content ID': catalogItem.content_id,
-        'Learning time (minutes)': isCompleted ? durationMinutes : Math.floor(durationMinutes * 0.3),
+        'Learning time (minutes)': isCompleted
+          ? durationMinutes
+          : Math.max(10, Math.floor(durationMinutes * 0.35)),
         'Content Url': catalogItem.url,
         category: catalogItem.category,
         team_slug: member.team_slug,
@@ -493,5 +615,7 @@ export function generateMockActivities(): LearningActivity[] {
   }
 
   // Sort chronologically desc
-  return activities.sort((a, b) => new Date(b['Date started']).getTime() - new Date(a['Date started']).getTime());
+  return activities.sort(
+    (a, b) => new Date(b['Date started']).getTime() - new Date(a['Date started']).getTime()
+  );
 }

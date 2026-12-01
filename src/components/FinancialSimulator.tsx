@@ -50,7 +50,7 @@ export const FinancialSimulator: React.FC<FinancialSimulatorProps> = ({
   const equivalentExternalTrainingValue = Math.round(
     baseline.totalHoursTrained * externalHourCostUsd
   );
-  const netSavingsVsExternal = equivalentExternalTrainingValue - activeInvestment;
+  const netSavingsVsExternal = equivalentExternalTrainingValue - totalLicenseInvestment;
 
   const immediateVoucherBudget = baseline.voucherReadyCandidates * voucherCostUsd;
   const pipelineVoucherBudget =
@@ -233,7 +233,7 @@ export const FinancialSimulator: React.FC<FinancialSimulatorProps> = ({
           <div className="mt-2 text-xs text-[#5F6368]">
             {tr('Costo efectivo:', 'Effective cost:')} ${costPerEffectiveHour}/hr (
             {netSavingsVsExternal >= 0
-              ? `${tr('Ahorro', 'Net savings')} ${fmtUsd(netSavingsVsExternal)}`
+              ? `${tr('Ahorro neto', 'Net savings')} ${fmtUsd(netSavingsVsExternal)}`
               : tr('En rampa de activación', 'In activation ramp-up')}
             )
           </div>
@@ -318,6 +318,34 @@ export const FinancialSimulator: React.FC<FinancialSimulatorProps> = ({
                 );
               })}
             </tbody>
+            <tfoot>
+              <tr className="border-t-2 border-[#DADCE0] bg-[#F8FAFD] text-xs font-bold text-[#202124]">
+                <td className="py-3.5 px-6">
+                  {tr('Total Consolidado Organización', 'Organization Consolidated Total')}
+                </td>
+                <td className="py-3.5 px-4 text-center font-mono">
+                  <span className="text-[#137333]">
+                    {baseline.activeSeats.toLocaleString(locale)}
+                  </span>{' '}
+                  / {baseline.totalSeats.toLocaleString(locale)}
+                </td>
+                <td className="py-3.5 px-4 text-right font-mono">
+                  {fmtUsd(totalLicenseInvestment)}
+                </td>
+                <td className="py-3.5 px-4 text-right font-mono text-[#137333]">
+                  {fmtUsd(activeInvestment)}
+                </td>
+                <td className="py-3.5 px-4 text-right font-mono text-[#C5221F]">
+                  {fmtUsd(unusedCapitalWaste)}
+                </td>
+                <td className="py-3.5 px-6 text-right font-mono text-[#1A73E8]">
+                  {fmtUsd(equivalentExternalTrainingValue)}{' '}
+                  <span className="text-[10px] text-[#5F6368] font-normal">
+                    ({baseline.totalHoursTrained}h)
+                  </span>
+                </td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       </div>

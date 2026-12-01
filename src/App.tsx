@@ -79,6 +79,9 @@ export const App: React.FC = () => {
 
   const setActiveTab = (tab: ActiveTab) => {
     setActiveTabState(tab);
+    if (tab !== 'tracking') {
+      setFocusedPlanId(null);
+    }
     if (typeof window !== 'undefined') {
       const newUrl =
         tab === 'overall'
@@ -291,6 +294,10 @@ export const App: React.FC = () => {
     }
   };
 
+  const dataRefreshKey = `${syncStatus?.mode || 'demo'}:${syncStatus?.lastSyncAt || ''}:${
+    overallStats?.contractedLicenses || 0
+  }:${overallStats?.totalTrainingsTaken || 0}`;
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFD] text-[#202124] google-glow">
       {/* Top Header */}
@@ -340,6 +347,7 @@ export const App: React.FC = () => {
 
         {activeTab === 'tracking' && (
           <ActivityTrackingDashboard
+            key={dataRefreshKey}
             focusedPlanId={focusedPlanId}
             onSelectMember={handleSelectMember}
             onGoToCurriculum={() => setActiveTab('curriculum')}
@@ -410,6 +418,7 @@ export const App: React.FC = () => {
 
         {activeTab === 'admin' && (
           <AdminOperationsDashboard
+            key={dataRefreshKey}
             onDataMutated={fetchAllData}
             onSelectMember={handleSelectMember}
             onOpenSettings={() => setIsSettingsOpen(true)}

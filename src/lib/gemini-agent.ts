@@ -56,6 +56,10 @@ export class GeminiIntelligenceAgent {
     return this.authMode;
   }
 
+  public clearCaches(): void {
+    this.memberSummaryCache.clear();
+  }
+
   private ensureClient() {
     if (!this.ai) {
       const apiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
@@ -736,11 +740,17 @@ REGLAS ESTRICTAS DE ESTILO Y FORMATO (OBLIGATORIAS):
       });
 
       const recommendations: { title: string; type: string; url?: string; reason: string }[] = [];
+      const promptLower = userPrompt.toLowerCase();
       for (const item of catalog) {
+        const catEn = translateLabel(item.category, 'en').toLowerCase();
+        const catEs = translateLabel(item.category, 'es').toLowerCase();
+        const matchesCat =
+          promptLower.includes(item.category.toLowerCase()) ||
+          promptLower.includes(catEn) ||
+          promptLower.includes(catEs);
         if (
           answer.toLowerCase().includes(item.name.toLowerCase()) ||
-          (userPrompt.toLowerCase().includes(item.category.toLowerCase()) &&
-            recommendations.length < 3)
+          (matchesCat && recommendations.length < 3)
         ) {
           if (!recommendations.some((r) => r.title === item.name)) {
             recommendations.push({

@@ -97,10 +97,15 @@ interface IndexedContext {
  * - Lab passed => Passed === 'true' (whereas abandoned/failed labs have Date completed set and Passed === 'false')
  */
 function isSuccessfulCompletion(a: LearningActivity): boolean {
-  if (a.Passed === 'true') return true;
+  const p = String((a as any).Passed ?? '').trim().toLowerCase();
+  if (p === 'true') return true;
   // Fallback only if Passed field is missing in custom records
-  if (a.Passed === undefined && Boolean(a['Date completed'])) return true;
+  if ((a as any).Passed === undefined && Boolean((a['Date completed'] || '').trim())) return true;
   return false;
+}
+
+function isFinishedActivity(a: LearningActivity): boolean {
+  return isSuccessfulCompletion(a) || Boolean((a['Date completed'] || '').trim());
 }
 
 class StorageService {
@@ -308,6 +313,7 @@ class StorageService {
   }
 
   private defaultGoals(teams: Team[]): TeamGoalConfig[] {
+    const isCompactDemo = teams.length > 0 && teams.length <= 5 && teams[0]?.slug === 'cloud-architecture';
     const defaults: TeamGoalConfig[] = [
       {
         id: 'okr-org-q4',
@@ -316,7 +322,7 @@ class StorageService {
         targetHoursPerMember: 6,
         targetAdoptionRate: 60,
         targetCategory: 'AI & Machine Learning',
-        targetCategoryCompletions: 250,
+        targetCategoryCompletions: isCompactDemo ? 20 : 250,
         quarterLabel: 'Q4 2026',
       },
     ];
@@ -592,7 +598,7 @@ class StorageService {
     team_name: string;
   } {
     const idx = this.getIndex();
-    const lower = email.toLowerCase();
+    const lower = (email || '').toLowerCase();
     const mem = idx.memberByEmail.get(lower);
     const name = mem
       ? `${mem.first_name} ${mem.last_name}`.trim() || formatNameFromEmail(email)
@@ -602,12 +608,47 @@ class StorageService {
     const firstSlug = slugs ? Array.from(slugs)[0] : undefined;
     const team_slug = firstSlug || mem?.team_slug || ORG_GENERAL_TEAM_SLUG;
     const team_name =
-      mem?.team_name ||
       (firstSlug ? idx.teamNameBySlug.get(firstSlug) : undefined) ||
+      (mem?.team_slug ? idx.teamNameBySlug.get(mem.team_slug) : undefined) ||
+      mem?.team_name ||
       fallbackTeam ||
       ORG_GENERAL_TEAM_NAME;
 
     return { name, team_slug, team_name };
+  }
+
+  /**
+   * Unified concurrent license pool across Overall, Adoption, Finance, Goals, and Admin.
+   * In Live Mode, uses contractedLicenses (e.g. 2,000).
+   * In Demo Mode, defaults to active/pending roster size (25) unless explicitly customized in Settings.
+   */
+  private getEffectiveSeatPool(): number {
+    const data = this.getData();
+    const idx = this.getIndex();
+    const apiCfg = this.getApiConfig();
+    if (data.syncStatus.mode === 'live') {
+      return apiCfg.contractedLicenses || 500;
+    }
+
+    const demoEmails = new Set<string>();
+    for (const m of data.members) {
+      if (m.email && m.status !== 'revoked') {
+        demoEmails.add(m.email.toLowerCase());
+      }
+    }
+    for (const em of idx.activitiesByEmail.keys()) {
+      const mem = idx.memberByEmail.get(em);
+      if (!mem || mem.status !== 'revoked') {
+        demoEmails.add(em);
+      }
+    }
+    const demoRosterSize = Math.max(1, demoEmails.size);
+    const defaults = this.buildDefaultApiConfig();
+    const storedSeats = data.apiConfig?.contractedLicenses;
+    if (storedSeats && storedSeats !== defaults.contractedLicenses && storedSeats !== 2000) {
+      return Math.max(demoRosterSize, storedSeats);
+    }
+    return demoRosterSize;
   }
 
   /**
@@ -620,20 +661,29 @@ class StorageService {
 
     const subteams: Team[] = data.teams.map((t) => ({
       ...t,
-      member_count: data.members.filter((m) => m.team_slug === t.slug).length,
+      member_count: data.members.filter(
+        (m) => m.team_slug === t.slug && m.status !== 'revoked'
+      ).length,
     }));
 
     const unassignedActs = idx.activitiesByTeamSlug.get(ORG_GENERAL_TEAM_SLUG) || [];
-    const unassignedEmails = new Set(unassignedActs.map((a) => a.Member.toLowerCase()));
+    const unassignedEmails = new Set(
+      unassignedActs.map((a) => (a.Member || '').toLowerCase()).filter(Boolean)
+    );
 
-    const contracted = data.apiConfig.contractedLicenses || 500;
+    const contracted = this.getEffectiveSeatPool();
+    const activeSubteamRosterEmails = new Set(
+      data.members
+        .filter((m) => m.email && m.status !== 'revoked')
+        .map((m) => m.email.toLowerCase())
+    );
     const unassignedSeatCount =
       data.syncStatus.mode === 'live'
-        ? Math.max(0, contracted - idx.uniqueSubteamEmails.size)
-        : unassignedEmails.size;
+        ? Math.max(0, contracted - activeSubteamRosterEmails.size)
+        : Math.max(unassignedEmails.size, contracted - activeSubteamRosterEmails.size);
 
     const result: Team[] = [...subteams];
-    if (unassignedActs.length > 0 || (data.syncStatus.mode === 'live' && unassignedSeatCount > 0)) {
+    if (unassignedActs.length > 0 || unassignedSeatCount > 0) {
       result.unshift({
         name: ORG_GENERAL_TEAM_NAME,
         slug: ORG_GENERAL_TEAM_SLUG,
@@ -902,18 +952,37 @@ class StorageService {
     const { currentYearLabel, startOfYearMs } = this.getReferenceTimeAndYear(activities);
 
     const totalTrainingsTaken = activities.length;
-    const successfulList = activities.filter(isSuccessfulCompletion);
-    const finishedAttemptsCount = activities.filter((a) => Boolean(a['Date completed'])).length;
-    const totalCompletions = successfulList.length;
-    const totalPassed = successfulList.length;
+    let totalPassed = 0;
+    let finishedAttemptsCount = 0;
+    let inProgressCount = 0;
+    let failedCount = 0;
+
+    for (const a of activities) {
+      const passed = isSuccessfulCompletion(a);
+      const finished = isFinishedActivity(a);
+      if (passed) {
+        totalPassed++;
+        finishedAttemptsCount++;
+      } else if (finished) {
+        failedCount++;
+        finishedAttemptsCount++;
+      } else {
+        inProgressCount++;
+      }
+    }
+
+    const totalCompletions = totalPassed;
     const passRate =
-      finishedAttemptsCount > 0 ? Math.round((totalPassed / finishedAttemptsCount) * 100) : 0;
+      finishedAttemptsCount > 0
+        ? Math.min(100, Math.round((totalPassed / finishedAttemptsCount) * 100))
+        : 0;
 
     const totalMinutes = activities.reduce(
       (acc, a) => acc + (Number(a['Learning time (minutes)']) || 0),
       0
     );
-    const totalHoursSpent = Math.round((totalMinutes / 60) * 10) / 10;
+    const totalHoursRaw = totalMinutes / 60;
+    const totalHoursSpent = Math.round(totalHoursRaw * 10) / 10;
 
     const learnerMap = new Map<
       string,
@@ -947,7 +1016,16 @@ class StorageService {
       }
       if (isSuccessfulCompletion(a)) {
         record.completedCount += 1;
-        record.passedCount += 1;
+        const actType = (a['Activity Type'] || '').toLowerCase();
+        const hasGradedMax = parseFloat(a['Maximum Score']) > 1;
+        if (
+          actType === 'lab' ||
+          actType === 'exam' ||
+          actType === 'certification' ||
+          hasGradedMax
+        ) {
+          record.passedCount += 1;
+        }
       }
       record.minutes += Number(a['Learning time (minutes)']) || 0;
 
@@ -963,7 +1041,7 @@ class StorageService {
     const totalActiveLearners = learnerMap.size;
     const avgHoursPerPerson =
       totalActiveLearners > 0
-        ? Math.round((totalHoursSpent / totalActiveLearners) * 10) / 10
+        ? Math.round((totalHoursRaw / totalActiveLearners) * 10) / 10
         : 0;
 
     const topLearners = Array.from(learnerMap.values())
@@ -976,7 +1054,8 @@ class StorageService {
         hoursSpent: Math.round((l.minutes / 60) * 10) / 10,
       }))
       .sort((a, b) => b.completedCount - a.completedCount || b.hoursSpent - a.hoursSpent)
-      .slice(0, 25);
+      .slice(0, 25)
+      .map((l, idx) => ({ ...l, rank: idx + 1 }));
 
     // Most popular trainings
     const trainingMap = new Map<
@@ -1009,11 +1088,13 @@ class StorageService {
       }
       item.takenCount += 1;
       if (isSuccessfulCompletion(a)) item.completedCount += 1;
-      const score = parseFloat(a['Given Score']);
-      const maxScore = parseFloat(a['Maximum Score']);
-      if (!isNaN(score) && maxScore > 0) {
-        item.scoreSum += (score / maxScore) * 100;
-        item.scoreCount += 1;
+      if (isFinishedActivity(a)) {
+        const score = parseFloat(a['Given Score']);
+        const maxScore = parseFloat(a['Maximum Score']);
+        if (!isNaN(score) && maxScore > 0) {
+          item.scoreSum += Math.min(100, Math.max(0, (score / maxScore) * 100));
+          item.scoreCount += 1;
+        }
       }
     }
 
@@ -1024,7 +1105,12 @@ class StorageService {
         type: t.type,
         takenCount: t.takenCount,
         completedCount: t.completedCount,
-        avgScore: t.scoreCount > 0 ? Math.round(t.scoreSum / t.scoreCount) : 100,
+        avgScore:
+          t.scoreCount > 0
+            ? Math.round(t.scoreSum / t.scoreCount)
+            : t.takenCount > 0
+            ? Math.round((t.completedCount / t.takenCount) * 100)
+            : 0,
       }))
       .sort((a, b) => b.takenCount - a.takenCount)
       .slice(0, 8);
@@ -1078,11 +1164,9 @@ class StorageService {
       }))
       .sort((a, b) => a.date.localeCompare(b.date));
 
-    const contractedLicenses = data.apiConfig.contractedLicenses || 500;
+    const contractedLicenses = this.getEffectiveSeatPool();
     const currentYearActiveLearners = isLive ? currentYearLearners.size : totalActiveLearners;
-    const unusedCurrentSeats = isLive
-      ? Math.max(0, contractedLicenses - currentYearActiveLearners)
-      : Math.max(0, data.members.length - totalActiveLearners);
+    const unusedCurrentSeats = Math.max(0, contractedLicenses - currentYearActiveLearners);
     const estimatedRotatedSeats = orgStats?.accepted_invitations
       ? Math.max(0, orgStats.accepted_invitations - contractedLicenses)
       : 0;
@@ -1091,6 +1175,8 @@ class StorageService {
       totalTrainingsTaken,
       totalCompletions,
       totalPassed,
+      inProgressCount,
+      failedCount,
       passRate,
       totalHoursSpent,
       avgHoursPerPerson,
@@ -1133,7 +1219,7 @@ class StorageService {
       const teamMembers =
         team.slug === ORG_GENERAL_TEAM_SLUG
           ? []
-          : data.members.filter((m) => m.team_slug === team.slug);
+          : data.members.filter((m) => m.team_slug === team.slug && m.status !== 'revoked');
       const teamActivities = idx.activitiesByTeamSlug.get(team.slug) || [];
 
       const trainingsTaken = teamActivities.length;
@@ -1145,16 +1231,23 @@ class StorageService {
         (acc, a) => acc + (Number(a['Learning time (minutes)']) || 0),
         0
       );
-      const totalHours = Math.round((totalMinutes / 60) * 10) / 10;
+      const totalHoursRaw = totalMinutes / 60;
+      const totalHours = Math.round(totalHoursRaw * 10) / 10;
 
-      const memberCount = team.member_count ?? teamMembers.length;
-      const denom = memberCount || 1;
-      const avgHoursPerMember = Math.round((totalHours / denom) * 10) / 10;
+      const activeTeamEmails = new Set(
+        teamActivities.map((a) => (a.Member || '').toLowerCase()).filter(Boolean)
+      );
+      const memberCount = Math.max(team.member_count ?? teamMembers.length, activeTeamEmails.size);
+      const denom = Math.max(memberCount, 1);
+      const avgHoursPerMember = Math.round((totalHoursRaw / denom) * 10) / 10;
 
       // Focus Distribution
       const categoryMap = new Map<string, { count: number; minutes: number }>();
       for (const a of teamActivities) {
-        const cat = a.category || 'Cloud Infrastructure';
+        const cat =
+          a.category ||
+          (a['Content ID'] ? idx.catalogById.get(a['Content ID'])?.category : undefined) ||
+          'Cloud Infrastructure';
         let c = categoryMap.get(cat);
         if (!c) {
           c = { count: 0, minutes: 0 };
@@ -1196,6 +1289,7 @@ class StorageService {
         { email: string; name: string; completed: number; minutes: number }
       >();
       for (const m of teamMembers) {
+        if (!m.email) continue;
         memberStatsMap.set(m.email.toLowerCase(), {
           email: m.email,
           name: `${m.first_name} ${m.last_name}`.trim() || formatNameFromEmail(m.email),
@@ -1204,7 +1298,8 @@ class StorageService {
         });
       }
       for (const a of teamActivities) {
-        const lower = a.Member.toLowerCase();
+        const lower = (a.Member || '').toLowerCase();
+        if (!lower) continue;
         let memStat = memberStatsMap.get(lower);
         if (!memStat) {
           const identity = this.resolveLearnerIdentity(a.Member, a.memberName, team.name);
@@ -1255,7 +1350,7 @@ class StorageService {
   // ==========================================
   public async computeMemberDrilldown(email: string): Promise<MemberDrilldown | null> {
     const idx = this.getIndex();
-    const lower = email.toLowerCase();
+    const lower = (email || '').toLowerCase();
     const member = idx.memberByEmail.get(lower);
     const memberActivities = idx.activitiesByEmail.get(lower) || [];
 
@@ -1271,10 +1366,12 @@ class StorageService {
 
     const totalActivities = memberActivities.length;
     const passedList = memberActivities.filter(isSuccessfulCompletion);
-    const finishedAttempts = memberActivities.filter((a) => Boolean(a['Date completed'])).length;
+    const finishedAttempts = memberActivities.filter(isFinishedActivity).length;
     const completedActivities = passedList.length;
     const passRate =
-      finishedAttempts > 0 ? Math.round((passedList.length / finishedAttempts) * 100) : 0;
+      finishedAttempts > 0
+        ? Math.min(100, Math.round((passedList.length / finishedAttempts) * 100))
+        : 0;
 
     const totalMinutes = memberActivities.reduce(
       (acc, a) => acc + (Number(a['Learning time (minutes)']) || 0),
@@ -1284,7 +1381,10 @@ class StorageService {
 
     const catMap = new Map<string, { count: number; minutes: number }>();
     for (const a of memberActivities) {
-      const cat = a.category || 'Cloud Infrastructure';
+      const cat =
+        a.category ||
+        (a['Content ID'] ? idx.catalogById.get(a['Content ID'])?.category : undefined) ||
+        'Cloud Infrastructure';
       let c = catMap.get(cat);
       if (!c) {
         c = { count: 0, minutes: 0 };
@@ -1442,8 +1542,14 @@ class StorageService {
 
     for (const [lower, m] of uniqueMemberMap.entries()) {
       if (m.status === 'pending') rosterPendingInvites++;
-      else if (m.status === 'revoked') rosterRevokedInvites++;
-      else rosterActiveInvites++;
+      else if (m.status === 'revoked') {
+        rosterRevokedInvites++;
+        // Skip revoked accounts with zero training from active unused license pool
+        const revAct = learnerActivityStats.get(lower);
+        if (!revAct || revAct.startedAll === 0) continue;
+      } else {
+        rosterActiveInvites++;
+      }
 
       const act = learnerActivityStats.get(lower);
       const startedAll = act?.startedAll || 0;
@@ -1469,7 +1575,10 @@ class StorageService {
       }
 
       let riskStatus: 'Activo' | 'En Riesgo' | 'Sin Uso' | 'Cohorte Previa' = 'Sin Uso';
-      if (startedAll === 0) {
+      if (m.status === 'revoked') {
+        priorCohortsCount++;
+        riskStatus = 'Cohorte Previa';
+      } else if (startedAll === 0) {
         rosterZeroCount++;
         riskStatus = 'Sin Uso';
       } else if (startedCurrent === 0) {
@@ -1481,7 +1590,7 @@ class StorageService {
         if (!isActiveLast30d) {
           atRiskCount++;
           riskStatus = 'En Riesgo';
-          if (daysSince !== null && daysSince <= 30) daysSince = 31;
+          daysSince = daysSince !== null ? Math.max(31, daysSince) : 31;
         } else {
           riskStatus = 'Activo';
         }
@@ -1509,10 +1618,8 @@ class StorageService {
       return b.hoursSpent - a.hoursSpent;
     });
 
-    // Current Contracted License Pool (e.g. 500 concurrent active seats) vs Multi-Year Historical Counters
-    const contractedLicenses = isLive
-      ? data.apiConfig.contractedLicenses || 500
-      : uniqueMemberMap.size;
+    // Unified Contracted License Pool across all modules
+    const contractedLicenses = this.getEffectiveSeatPool();
 
     const officialAccepted = orgStats?.accepted_invitations || rosterActiveInvites;
     const officialPending = orgStats?.pending_invitations ?? rosterPendingInvites;
@@ -1520,13 +1627,14 @@ class StorageService {
       orgStats?.cumulative_learners || historicalLearnersCount;
 
     const totalSeats = contractedLicenses;
-    const learnersWithActivity = isLive ? currentYearLearnersCount : historicalLearnersCount;
-    const recurringLearners = isLive ? currentYearRecurringCount : historicalRecurringCount;
+    const rawActiveLearners = isLive ? currentYearLearnersCount : historicalLearnersCount;
+    const learnersWithActivity = Math.min(totalSeats, rawActiveLearners);
+    const recurringLearners = Math.min(
+      learnersWithActivity,
+      isLive ? currentYearRecurringCount : historicalRecurringCount
+    );
 
-    const zeroActivityCount = isLive
-      ? Math.max(0, totalSeats - learnersWithActivity)
-      : rosterZeroCount;
-
+    const zeroActivityCount = Math.max(0, totalSeats - learnersWithActivity);
     const unidentifiedInactiveSeats = Math.max(0, zeroActivityCount - rosterZeroCount);
 
     const activationRate =
@@ -1534,14 +1642,20 @@ class StorageService {
         ? Math.min(100, Math.round((learnersWithActivity / totalSeats) * 100))
         : 0;
 
-    const totalStartedActs = activities.length;
+    const finishedOrStaleActs = activities.filter((a) => {
+      if (isFinishedActivity(a)) return true;
+      const dMs = Date.parse(a['Date started'] || '');
+      return !isNaN(dMs) && referenceTime - dMs > 3 * 24 * 60 * 60 * 1000;
+    });
+    const totalEvalActs = finishedOrStaleActs.length || activities.length;
     const totalCompletedActs = activities.filter(isSuccessfulCompletion).length;
     const overallDropOffRate =
-      totalStartedActs > 0
-        ? Math.round(((totalStartedActs - totalCompletedActs) / totalStartedActs) * 100)
+      totalEvalActs > 0
+        ? Math.max(0, Math.round(((totalEvalActs - totalCompletedActs) / totalEvalActs) * 100))
         : 0;
 
     const seatDenom = Math.max(totalSeats, 1);
+    const active12mAligned = Math.min(totalSeats, Math.max(activeLast12Months, learnersWithActivity));
     const funnel: AdoptionStats['funnel'] = isLive
       ? [
           {
@@ -1551,17 +1665,17 @@ class StorageService {
           },
           {
             stage: 'Con Actividad en Últimos 12 Meses',
-            count: Math.min(totalSeats, activeLast12Months),
-            percentage: Math.min(100, Math.round((activeLast12Months / seatDenom) * 100)),
+            count: active12mAligned,
+            percentage: Math.min(100, Math.round((active12mAligned / seatDenom) * 100)),
           },
           {
             stage: `Con Uso de Licencia en ${currentYearLabel} (≥ 1 módulo)`,
-            count: Math.min(totalSeats, learnersWithActivity),
+            count: learnersWithActivity,
             percentage: Math.min(100, Math.round((learnersWithActivity / seatDenom) * 100)),
           },
           {
             stage: `Aprendices Recurrentes en ${currentYearLabel} (≥ 3 módulos)`,
-            count: Math.min(totalSeats, recurringLearners),
+            count: recurringLearners,
             percentage: Math.min(100, Math.round((recurringLearners / seatDenom) * 100)),
           },
           {
@@ -1578,17 +1692,20 @@ class StorageService {
           },
           {
             stage: 'Invitaciones Aceptadas (Cuentas Activas)',
-            count: Math.min(totalSeats, officialAccepted),
-            percentage: Math.min(100, Math.round((officialAccepted / seatDenom) * 100)),
+            count: Math.min(totalSeats, Math.max(officialAccepted, learnersWithActivity)),
+            percentage: Math.min(
+              100,
+              Math.round((Math.max(officialAccepted, learnersWithActivity) / seatDenom) * 100)
+            ),
           },
           {
             stage: 'Estudiantes con ≥ 1 Curso / Lab Iniciado',
-            count: Math.min(totalSeats, learnersWithActivity),
+            count: learnersWithActivity,
             percentage: Math.min(100, Math.round((learnersWithActivity / seatDenom) * 100)),
           },
           {
             stage: 'Aprendices Recurrentes (≥ 3 Módulos)',
-            count: Math.min(totalSeats, recurringLearners),
+            count: recurringLearners,
             percentage: Math.min(100, Math.round((recurringLearners / seatDenom) * 100)),
           },
         ];
@@ -1643,18 +1760,37 @@ class StorageService {
       ],
     };
 
-    // Team Adoption breakdown across effective teams (strictly aligned with the current contracted seat pool)
+    // Deduplicated Primary-Team Adoption Breakdown (guarantees sum of seats === totalSeats)
     const effectiveTeams = this.getEffectiveTeamsList();
-    const activeSubteamCurrentCount = Array.from(idx.uniqueSubteamEmails).filter((em) => {
-      const s = learnerActivityStats.get(em);
-      return (isLive ? s?.startedCurrentYear || 0 : s?.startedAll || 0) > 0;
-    }).length;
+    const primaryTeamMembersMap = new Map<string, string[]>();
+    for (const t of effectiveTeams) {
+      primaryTeamMembersMap.set(t.slug, []);
+    }
+    let assignedSubteamSeats = 0;
+    let activeSubteamSeats = 0;
+
+    for (const [lower, m] of uniqueMemberMap.entries()) {
+      if (m.status === 'revoked') continue;
+      const identity = this.resolveLearnerIdentity(m.email);
+      const pSlug = identity.team_slug;
+      if (pSlug !== ORG_GENERAL_TEAM_SLUG && primaryTeamMembersMap.has(pSlug)) {
+        primaryTeamMembersMap.get(pSlug)!.push(lower);
+        assignedSubteamSeats++;
+        const s = learnerActivityStats.get(lower);
+        if ((isLive ? s?.startedCurrentYear || 0 : s?.startedAll || 0) > 0) {
+          activeSubteamSeats++;
+        }
+      }
+    }
 
     const teamAdoption = effectiveTeams
       .map((t) => {
         if (t.slug === ORG_GENERAL_TEAM_SLUG) {
-          const activeInOrgGen = Math.max(0, learnersWithActivity - activeSubteamCurrentCount);
-          const totalM = Math.max(t.member_count || 0, activeInOrgGen);
+          const totalM = Math.max(0, totalSeats - assignedSubteamSeats);
+          const activeInOrgGen = Math.min(
+            totalM,
+            Math.max(0, learnersWithActivity - activeSubteamSeats)
+          );
           return {
             team_slug: t.slug,
             team_name: t.name,
@@ -1665,13 +1801,12 @@ class StorageService {
           };
         }
 
-        const tMembers = data.members.filter((m) => m.team_slug === t.slug);
-        const uniqueEmails = Array.from(new Set(tMembers.map((m) => m.email.toLowerCase())));
-        const activeInTeam = uniqueEmails.filter((email) => {
+        const pEmails = primaryTeamMembersMap.get(t.slug) || [];
+        const activeInTeam = pEmails.filter((email) => {
           const s = learnerActivityStats.get(email);
           return (isLive ? s?.startedCurrentYear || 0 : s?.startedAll || 0) > 0;
         }).length;
-        const totalM = uniqueEmails.length;
+        const totalM = pEmails.length;
         return {
           team_slug: t.slug,
           team_name: t.name,
@@ -1684,13 +1819,19 @@ class StorageService {
       .filter((t) => t.totalMembers > 0 || t.activeLearners > 0)
       .sort((a, b) => b.activeLearners - a.activeLearners || b.adoptionRate - a.adoptionRate);
 
-    // Drop-off / Abandoned courses
+    // Drop-off / Non-completion courses (excluding brand-new <3d in-progress sessions)
     const courseDropMap = new Map<
       string,
       { name: string; type: string; started: number; completed: number }
     >();
 
     for (const a of activities) {
+      const isFreshInProgress =
+        !isFinishedActivity(a) &&
+        !isNaN(Date.parse(a['Date started'] || '')) &&
+        referenceTime - Date.parse(a['Date started']) <= 3 * 24 * 60 * 60 * 1000;
+      if (isFreshInProgress) continue;
+
       const key = a['Content ID'] || a.Activity;
       let entry = courseDropMap.get(key);
       if (!entry) {
@@ -1727,7 +1868,7 @@ class StorageService {
       totalSeats,
       contractedLicenses,
       unidentifiedInactiveSeats,
-      activeLast12Months,
+      activeLast12Months: active12mAligned,
       activeLast30Days,
       invitedStatusCounts: {
         active: officialAccepted,
@@ -1762,9 +1903,14 @@ class StorageService {
     const effectiveTeams = this.getEffectiveTeamsList();
     const activities = data.activities;
 
+    const resolveActCat = (a: LearningActivity): string =>
+      a.category ||
+      (a['Content ID'] ? idx.catalogById.get(a['Content ID'])?.category : undefined) ||
+      'Cloud Infrastructure';
+
     const discoveredCats = new Set<string>(CORE_CATEGORIES);
     for (const a of activities) {
-      if (a.category) discoveredCats.add(a.category);
+      discoveredCats.add(resolveActCat(a));
     }
     const categories = Array.from(discoveredCats);
 
@@ -1774,20 +1920,21 @@ class StorageService {
       const teamActs = idx.activitiesByTeamSlug.get(team.slug) || [];
       let totalMinutes = 0;
 
-      const catAcc = new Map<string, { count: number; mins: number }>();
+      const catAcc = new Map<string, { count: number; completedCount: number; mins: number }>();
       for (const a of teamActs) {
-        const cat = a.category || 'Cloud Infrastructure';
+        const cat = resolveActCat(a);
         let b = catAcc.get(cat);
         if (!b) {
-          b = { count: 0, mins: 0 };
+          b = { count: 0, completedCount: 0, mins: 0 };
           catAcc.set(cat, b);
         }
         b.count += 1;
+        if (isSuccessfulCompletion(a)) b.completedCount += 1;
         b.mins += Number(a['Learning time (minutes)']) || 0;
       }
 
       const cells = categories.map((cat) => {
-        const bucket = catAcc.get(cat) || { count: 0, mins: 0 };
+        const bucket = catAcc.get(cat) || { count: 0, completedCount: 0, mins: 0 };
         totalMinutes += bucket.mins;
         const hrs = Math.round((bucket.mins / 60) * 10) / 10;
         // Exclude massive Org General row from distorting sub-team heatmap color scale
@@ -1796,7 +1943,7 @@ class StorageService {
         }
         return {
           category: cat,
-          count: bucket.count,
+          count: bucket.completedCount,
           hours: hrs,
           intensity: 0,
         };
@@ -1824,7 +1971,7 @@ class StorageService {
       cells: row.cells.map((cell) => ({
         ...cell,
         intensity:
-          cell.hours > 0
+          cell.count > 0 || cell.hours > 0
             ? Math.min(100, Math.max(18, Math.round((cell.hours / maxCellHours) * 100)))
             : 0,
       })),
@@ -1832,13 +1979,13 @@ class StorageService {
 
     const globalCatAcc = new Map<string, { count: number; mins: number }>();
     for (const a of activities) {
-      const cat = a.category || 'Cloud Infrastructure';
+      const cat = resolveActCat(a);
       let b = globalCatAcc.get(cat);
       if (!b) {
         b = { count: 0, mins: 0 };
         globalCatAcc.set(cat, b);
       }
-      b.count += 1;
+      if (isSuccessfulCompletion(a)) b.count += 1;
       b.mins += Number(a['Learning time (minutes)']) || 0;
     }
 
@@ -1868,6 +2015,7 @@ class StorageService {
     ]);
 
     for (const a of activities) {
+      if (!isSuccessfulCompletion(a)) continue;
       const catItem = idx.catalogById.get(a['Content ID']);
       let lvl = catItem?.level?.toLowerCase() || '';
       if (!lvl) {
@@ -1884,8 +2032,7 @@ class StorageService {
         } else if (
           lowerName.includes('architect') ||
           lowerName.includes('professional') ||
-          lowerName.includes('advanced') ||
-          lowerName.includes('security')
+          lowerName.includes('advanced')
         ) {
           lvl = 'advanced';
         } else {
@@ -1898,15 +2045,18 @@ class StorageService {
       bucket.minutes += Number(a['Learning time (minutes)']) || 0;
     }
 
-    const totalActs = activities.length || 1;
+    const completedActsTotal =
+      Array.from(levelBuckets.values()).reduce((s, x) => s + x.count, 0) || 1;
     const levelDistribution = Array.from(levelBuckets.entries()).map(([level, st]) => ({
       level,
       count: st.count,
       hours: Math.round((st.minutes / 60) * 10) / 10,
-      percentage: activities.length > 0 ? Math.round((st.count / totalActs) * 100) : 0,
+      percentage:
+        st.count > 0 ? Math.round((st.count / completedActsTotal) * 100) : 0,
     }));
 
     const criticalGaps = heatmapRows
+      .filter((row) => row.team_slug !== ORG_GENERAL_TEAM_SLUG || heatmapRows.length === 1)
       .map((row) => ({
         team_name: row.team_name,
         missingCategories: row.cells.filter((c) => c.count === 0).map((c) => c.category),
@@ -1932,6 +2082,7 @@ class StorageService {
     if (this.analyticsCache.has('certifications')) return this.analyticsCache.get('certifications');
 
     const data = this.getData();
+    const idx = this.getIndex();
     const activities = data.activities;
 
     const inferCertificationTrack = (
@@ -1943,14 +2094,19 @@ class StorageService {
           pName.toLowerCase().includes('certification') ||
           pName.toLowerCase().includes('architect') ||
           pName.toLowerCase().includes('leader') ||
-          pName.toLowerCase().includes('engineer');
+          pName.toLowerCase().includes('engineer') ||
+          pName.toLowerCase().includes('developer') ||
+          pName.toLowerCase().includes('practitioner');
         return {
           track: pName,
           parentType: a['Parent Type'] || 'Path',
           isCert,
         };
       }
-      const cat = a.category || 'Cloud Infrastructure';
+      const cat =
+        a.category ||
+        (a['Content ID'] ? idx.catalogById.get(a['Content ID'])?.category : undefined) ||
+        'Cloud Infrastructure';
       if (cat === 'AI & Machine Learning') {
         return {
           track: 'Generative AI Leader / Professional ML Engineer',
@@ -2008,18 +2164,20 @@ class StorageService {
         sampleName?: string;
         sampleTeam?: string;
         track: string;
-        completedModules: number;
-        passedModules: number;
+        finishedModuleKeys: Set<string>;
+        passedModuleKeys: Set<string>;
         minutes: number;
         scoreSum: number;
         scoreCount: number;
       }
     >();
 
-    let activitiesInExplicitPaths = 0;
+    let totalMappedPathActivities = 0;
 
     for (const a of activities) {
-      if (a['Parent Name']) activitiesInExplicitPaths++;
+      const lower = (a.Member || '').toLowerCase();
+      if (!lower) continue;
+      totalMappedPathActivities++;
       const { track, parentType, isCert } = inferCertificationTrack(a);
 
       let p = pathMap.get(track);
@@ -2028,7 +2186,10 @@ class StorageService {
           pathName: track,
           parentType,
           isOfficialCertTrack: isCert,
-          category: a.category || 'Cloud Infrastructure',
+          category:
+            a.category ||
+            (a['Content ID'] ? idx.catalogById.get(a['Content ID'])?.category : undefined) ||
+            'Cloud Infrastructure',
           learners: new Set(),
           completed: 0,
           minutes: 0,
@@ -2038,18 +2199,20 @@ class StorageService {
         pathMap.set(track, p);
       }
 
-      const lower = a.Member.toLowerCase();
       p.learners.add(lower);
       const passed = isSuccessfulCompletion(a);
+      const finished = isFinishedActivity(a);
       if (passed) p.completed += 1;
       p.minutes += Number(a['Learning time (minutes)']) || 0;
 
       const given = parseFloat(a['Given Score']);
       const max = parseFloat(a['Maximum Score']);
-      if (!isNaN(given) && max > 0) {
-        p.scoreSum += (given / max) * 100;
+      if (finished && !isNaN(given) && max > 0) {
+        p.scoreSum += Math.min(100, Math.max(0, (given / max) * 100));
         p.scoreCount += 1;
       }
+
+      if (!isCert) continue;
 
       const candKey = `${lower}::${track}`;
       let cand = candidateMap.get(candKey);
@@ -2059,19 +2222,23 @@ class StorageService {
           sampleName: a.memberName,
           sampleTeam: a.team_name,
           track,
-          completedModules: 0,
-          passedModules: 0,
+          finishedModuleKeys: new Set(),
+          passedModuleKeys: new Set(),
           minutes: 0,
           scoreSum: 0,
           scoreCount: 0,
         };
         candidateMap.set(candKey, cand);
       }
-      if (Boolean(a['Date completed'])) cand.completedModules += 1;
-      if (passed) cand.passedModules += 1;
+      const modKey = (a['Content ID'] || a.Activity || '').trim().toLowerCase();
+      if (finished && modKey) cand.finishedModuleKeys.add(modKey);
+      if (passed && modKey) {
+        cand.passedModuleKeys.add(modKey);
+        cand.finishedModuleKeys.add(modKey);
+      }
       cand.minutes += Number(a['Learning time (minutes)']) || 0;
-      if (!isNaN(given) && max > 0) {
-        cand.scoreSum += (given / max) * 100;
+      if (finished && !isNaN(given) && max > 0) {
+        cand.scoreSum += Math.min(100, Math.max(0, (given / max) * 100));
         cand.scoreCount += 1;
       }
     }
@@ -2085,7 +2252,12 @@ class StorageService {
         learnersEnrolled: p.learners.size,
         activitiesCompleted: p.completed,
         totalHours: Math.round((p.minutes / 60) * 10) / 10,
-        avgScore: p.scoreCount > 0 ? Math.round(p.scoreSum / p.scoreCount) : 100,
+        avgScore:
+          p.scoreCount > 0
+            ? Math.round(p.scoreSum / p.scoreCount)
+            : p.completed > 0
+            ? 100
+            : 0,
       }))
       .sort((a, b) => b.activitiesCompleted - a.activitiesCompleted || b.totalHours - a.totalHours)
       .slice(0, 18);
@@ -2095,24 +2267,28 @@ class StorageService {
     for (const c of candidateMap.values()) {
       const lower = c.email.toLowerCase();
       const identity = this.resolveLearnerIdentity(c.email, c.sampleName, c.sampleTeam);
+      const passedModules = c.passedModuleKeys.size;
+      const completedModules = Math.max(c.finishedModuleKeys.size, passedModules);
 
       const avgScore =
         c.scoreCount > 0
           ? Math.round(c.scoreSum / c.scoreCount)
-          : c.passedModules > 0
+          : passedModules > 0
           ? 100
-          : 75;
+          : 0;
       const hoursSpent = Math.round((c.minutes / 60) * 10) / 10;
 
-      const volumePct = Math.min(100, Math.round((c.passedModules / 6) * 100));
+      const volumePct = Math.min(100, Math.round((passedModules / 6) * 100));
       const passAccuracy =
-        c.completedModules > 0 ? Math.round((c.passedModules / c.completedModules) * 100) : 0;
+        completedModules > 0
+          ? Math.min(100, Math.round((passedModules / completedModules) * 100))
+          : 0;
       const readinessScore = Math.min(100, Math.round(volumePct * 0.65 + passAccuracy * 0.35));
 
       let status: 'Listo para Voucher' | 'En Progreso Avanzado' | 'Inicial' = 'Inicial';
-      if (readinessScore >= 80 && c.passedModules >= 5) {
+      if (readinessScore >= 80 && passedModules >= 5) {
         status = 'Listo para Voucher';
-      } else if (readinessScore >= 50 || c.passedModules >= 2) {
+      } else if (readinessScore >= 50 && passedModules >= 2) {
         status = 'En Progreso Avanzado';
       }
 
@@ -2121,8 +2297,8 @@ class StorageService {
         name: identity.name,
         team_name: identity.team_name,
         targetTrack: c.track,
-        completedModules: Math.max(c.completedModules, c.passedModules),
-        passedModules: c.passedModules,
+        completedModules,
+        passedModules,
         avgScore,
         hoursSpent,
         readinessScore,
@@ -2150,12 +2326,15 @@ class StorageService {
     const certificationReadyCount = allCandidatesSorted.filter(
       (v) => v.status === 'Listo para Voucher'
     ).length;
+    const advancedProgressCount = allCandidatesSorted.filter(
+      (v) => v.status === 'En Progreso Avanzado'
+    ).length;
 
     const result: CertificationStats = {
       totalPathsTracked: pathMap.size,
-      totalActivitiesInPaths:
-        activitiesInExplicitPaths > 0 ? activitiesInExplicitPaths : activities.length,
+      totalActivitiesInPaths: totalMappedPathActivities,
       certificationReadyCount,
+      advancedProgressCount,
       pathsOverview,
       voucherCandidates: allCandidatesSorted.slice(0, 100),
     };
@@ -2181,15 +2360,22 @@ class StorageService {
       const teamActs = idx.activitiesByTeamSlug.get(team.slug) || [];
       const activeAllTimeSet = new Set<string>();
       const activeCurrentYearSet = new Set<string>();
+      let allTimeMinutes = 0;
+      let currentYearMinutes = 0;
+
       for (const a of teamActs) {
         const lower = (a.Member || '').toLowerCase();
         if (!lower) continue;
+        const mins = Number(a['Learning time (minutes)']) || 0;
         activeAllTimeSet.add(lower);
+        allTimeMinutes += mins;
+
         const dStr = a['Date completed'] || a['Date started'];
         if (dStr) {
           const ms = Date.parse(dStr);
           if (!isNaN(ms) && ms >= startOfYearMs) {
             activeCurrentYearSet.add(lower);
+            currentYearMinutes += mins;
           }
         }
       }
@@ -2199,22 +2385,29 @@ class StorageService {
       const participationRate =
         memberCount > 0 ? Math.min(100, Math.round((activeLearners / memberCount) * 100)) : 0;
 
-      const mins = teamActs.reduce(
-        (acc, a) => acc + (Number(a['Learning time (minutes)']) || 0),
-        0
-      );
-      const totalHours = Math.round((mins / 60) * 10) / 10;
+      const totalHoursRaw = allTimeMinutes / 60;
+      const totalHours = Math.round(totalHoursRaw * 10) / 10;
+      // Align numerator & denominator so avgHoursPerActiveLearner >= avgHoursPerMember always holds
+      const effectiveRosterForAllTime = Math.max(memberCount, activeAllTimeSet.size);
       const avgHoursPerMember =
-        memberCount > 0 ? Math.round((totalHours / memberCount) * 10) / 10 : 0;
+        effectiveRosterForAllTime > 0
+          ? Math.round((totalHoursRaw / effectiveRosterForAllTime) * 10) / 10
+          : 0;
+      const activeWindowHoursRaw = isLive
+        ? (activeCurrentYearSet.size > 0 ? currentYearMinutes / 60 : 0)
+        : totalHoursRaw;
       const avgHoursPerActiveLearner =
-        activeAllTimeSet.size > 0
-          ? Math.round((totalHours / activeAllTimeSet.size) * 10) / 10
+        activeLearners > 0
+          ? Math.max(
+              avgHoursPerMember,
+              Math.round((activeWindowHoursRaw / activeLearners) * 10) / 10
+            )
           : 0;
 
-      const finishedAttempts = teamActs.filter((a) => Boolean(a['Date completed'])).length;
+      const finishedAttempts = teamActs.filter(isFinishedActivity).length;
       const passed = teamActs.filter(isSuccessfulCompletion).length;
       const passRate =
-        finishedAttempts > 0 ? Math.round((passed / finishedAttempts) * 100) : 0;
+        finishedAttempts > 0 ? Math.min(100, Math.round((passed / finishedAttempts) * 100)) : 0;
 
       const hoursNormalized = Math.min(100, Math.round((avgHoursPerMember / 8) * 100));
       const efficiencyScore = Math.round(
@@ -2242,39 +2435,44 @@ class StorageService {
     );
     const rankings = rawTeamRows.map((r, i) => ({ ...r, rank: i + 1 }));
 
-    const activeTeamRankings = rankings.filter((r) => r.member_count > 0);
-    const orgAvgHoursPerMember =
-      activeTeamRankings.length > 0
-        ? Math.round(
-            (activeTeamRankings.reduce((s, r) => s + r.avgHoursPerMember, 0) /
-              activeTeamRankings.length) *
-              10
-          ) / 10
-        : 0;
-    const orgAvgAdoptionRate =
-      activeTeamRankings.length > 0
-        ? Math.round(
-            activeTeamRankings.reduce((s, r) => s + r.participationRate, 0) /
-              activeTeamRankings.length
-          )
-        : 0;
-    const teamsWithCompletions = rankings.filter((r) => r.completions > 0);
-    const orgAvgPassRate =
-      teamsWithCompletions.length > 0
-        ? Math.round(
-            teamsWithCompletions.reduce((s, r) => s + r.passRate, 0) /
-              teamsWithCompletions.length
-          )
-        : 0;
+    // Weighted organizational baselines (eliminating Simpson's Paradox & survivor bias)
+    const orgSeats = this.getEffectiveSeatPool();
+    const orgActiveSet = new Set<string>();
+    let orgTotalMinutes = 0;
+    let orgFinished = 0;
+    let orgPassed = 0;
+    for (const a of activities) {
+      const lower = (a.Member || '').toLowerCase();
+      orgTotalMinutes += Number(a['Learning time (minutes)']) || 0;
+      if (isFinishedActivity(a)) orgFinished++;
+      if (isSuccessfulCompletion(a)) orgPassed++;
+      if (lower) {
+        if (!isLive) {
+          orgActiveSet.add(lower);
+        } else {
+          const ms = Date.parse(a['Date completed'] || a['Date started'] || '');
+          if (!isNaN(ms) && ms >= startOfYearMs) orgActiveSet.add(lower);
+        }
+      }
+    }
 
-    // Friction Labs
+    const orgAvgHoursPerMember =
+      orgSeats > 0 ? Math.round((orgTotalMinutes / 60 / orgSeats) * 10) / 10 : 0;
+    const orgAvgAdoptionRate =
+      orgSeats > 0 ? Math.min(100, Math.round((orgActiveSet.size / orgSeats) * 100)) : 0;
+    const orgAvgPassRate =
+      orgFinished > 0 ? Math.min(100, Math.round((orgPassed / orgFinished) * 100)) : 0;
+
+    // Friction Labs (strictly evaluating finished attempts for failures & scores)
     const labMap = new Map<
       string,
       {
         name: string;
         content_id: string;
         attempts: number;
-        minutesSum: number;
+        finishedCount: number;
+        finishedMinutesSum: number;
+        allMinutesSum: number;
         scoreSum: number;
         scoreCount: number;
         failCount: number;
@@ -2290,31 +2488,54 @@ class StorageService {
           name: a.Activity,
           content_id: a['Content ID'],
           attempts: 0,
-          minutesSum: 0,
+          finishedCount: 0,
+          finishedMinutesSum: 0,
+          allMinutesSum: 0,
           scoreSum: 0,
           scoreCount: 0,
           failCount: 0,
         };
         labMap.set(id, l);
       }
+      const mins = Number(a['Learning time (minutes)']) || 0;
       l.attempts += 1;
-      l.minutesSum += Number(a['Learning time (minutes)']) || 0;
-      if (a.Passed === 'false') l.failCount += 1;
-      const g = parseFloat(a['Given Score']);
-      const m = parseFloat(a['Maximum Score']);
-      if (!isNaN(g) && m > 0) {
-        l.scoreSum += (g / m) * 100;
-        l.scoreCount += 1;
+      l.allMinutesSum += mins;
+
+      const finished = isFinishedActivity(a);
+      const passed = isSuccessfulCompletion(a);
+      if (finished) {
+        l.finishedCount += 1;
+        l.finishedMinutesSum += mins;
+        if (!passed) {
+          l.failCount += 1;
+        }
+        const g = parseFloat(a['Given Score']);
+        const m = parseFloat(a['Maximum Score']);
+        if (!isNaN(g) && m > 0) {
+          l.scoreSum += Math.min(100, Math.max(0, (g / m) * 100));
+          l.scoreCount += 1;
+        }
       }
     }
 
     const frictionLabs = Array.from(labMap.values())
       .filter((l) => l.attempts >= 2)
       .map((l) => {
-        const avgActualMinutes = l.attempts > 0 ? Math.round(l.minutesSum / l.attempts) : 0;
+        const avgActualMinutes =
+          l.finishedCount > 0
+            ? Math.round(l.finishedMinutesSum / l.finishedCount)
+            : l.attempts > 0
+            ? Math.round(l.allMinutesSum / l.attempts)
+            : 0;
         const catalogDur = idx.catalogById.get(l.content_id)?.duration ?? null;
-        const avgScore = l.scoreCount > 0 ? Math.round(l.scoreSum / l.scoreCount) : 100;
-        const failRatio = l.attempts > 0 ? l.failCount / l.attempts : 0;
+        const avgScore =
+          l.scoreCount > 0
+            ? Math.round(l.scoreSum / l.scoreCount)
+            : l.finishedCount > 0
+            ? Math.round(((l.finishedCount - l.failCount) / l.finishedCount) * 100)
+            : 0;
+        const failDenom = Math.max(l.finishedCount, 1);
+        const failRatio = l.finishedCount > 0 ? l.failCount / failDenom : 0;
 
         let frictionLevel: 'Alta' | 'Media' | 'Baja' = 'Baja';
         if (
@@ -2373,6 +2594,7 @@ class StorageService {
     const evaluated = goals.map((cfg) => {
       let team_name = 'Toda la Organización';
       let member_count = adoption.totalSeats;
+      let rawHoursPerMember = 0;
       let currentHoursPerMember = 0;
       let currentAdoptionRate = adoption.activationRate;
       let relevantActivities = allActivities;
@@ -2383,21 +2605,22 @@ class StorageService {
           0
         );
         const totalHrs = totalMins / 60;
-        currentHoursPerMember =
-          member_count > 0 ? Math.round((totalHrs / member_count) * 10) / 10 : 0;
+        rawHoursPerMember = member_count > 0 ? totalHrs / member_count : 0;
+        currentHoursPerMember = Math.round(rawHoursPerMember * 10) / 10;
       } else {
         const tStat = teamsStats.find((t) => t.team_slug === cfg.team_slug);
         const tAdopt = adoption.teamAdoption.find((t) => t.team_slug === cfg.team_slug);
         team_name = tStat?.name || cfg.team_slug;
         member_count = tStat?.member_count || 0;
-        currentHoursPerMember = tStat?.avgHoursPerMember || 0;
+        rawHoursPerMember = tStat?.avgHoursPerMember || 0;
+        currentHoursPerMember = rawHoursPerMember;
         currentAdoptionRate = tAdopt?.adoptionRate || 0;
         relevantActivities = idx.activitiesByTeamSlug.get(cfg.team_slug) || [];
       }
 
       const hoursProgressPct =
         cfg.targetHoursPerMember > 0
-          ? Math.min(100, Math.round((currentHoursPerMember / cfg.targetHoursPerMember) * 100))
+          ? Math.min(100, Math.round((rawHoursPerMember / cfg.targetHoursPerMember) * 100))
           : 100;
 
       const adoptionProgressPct =
@@ -2405,30 +2628,33 @@ class StorageService {
           ? Math.min(100, Math.round((currentAdoptionRate / cfg.targetAdoptionRate) * 100))
           : 100;
 
-      let currentCategoryCompletions = 0;
-      let categoryProgressPct = 100;
-      if (
+      const hasCategoryGoal = Boolean(
         cfg.targetCategory &&
-        cfg.targetCategoryCompletions &&
-        cfg.targetCategoryCompletions > 0
-      ) {
-        currentCategoryCompletions = relevantActivities.filter(
-          (a) =>
-            isSuccessfulCompletion(a) &&
-            (a.category || 'Cloud Infrastructure') === cfg.targetCategory
-        ).length;
+          cfg.targetCategoryCompletions !== undefined &&
+          cfg.targetCategoryCompletions > 0
+      );
+      let currentCategoryCompletions = 0;
+      let categoryProgressPct = 0;
+      if (hasCategoryGoal) {
+        currentCategoryCompletions = relevantActivities.filter((a) => {
+          if (!isSuccessfulCompletion(a)) return false;
+          const cat =
+            a.category ||
+            (a['Content ID'] ? idx.catalogById.get(a['Content ID'])?.category : undefined) ||
+            'Cloud Infrastructure';
+          return cat === cfg.targetCategory;
+        }).length;
         categoryProgressPct = Math.min(
           100,
-          Math.round((currentCategoryCompletions / cfg.targetCategoryCompletions) * 100)
+          Math.round((currentCategoryCompletions / cfg.targetCategoryCompletions!) * 100)
         );
       }
 
-      const overallOkrScore =
-        cfg.targetCategory && cfg.targetCategoryCompletions
-          ? Math.round(
-              hoursProgressPct * 0.4 + adoptionProgressPct * 0.35 + categoryProgressPct * 0.25
-            )
-          : Math.round(hoursProgressPct * 0.55 + adoptionProgressPct * 0.45);
+      const rawOkrScore = hasCategoryGoal
+        ? hoursProgressPct * 0.4 + adoptionProgressPct * 0.35 + categoryProgressPct * 0.25
+        : hoursProgressPct * 0.55 + adoptionProgressPct * 0.45;
+      // Use floor when below 100 so 99.5% never prematurely rounds to 100% ("Cumplido")
+      const overallOkrScore = rawOkrScore >= 100 ? 100 : Math.floor(rawOkrScore);
 
       let status: 'Cumplido' | 'En Camino' | 'En Riesgo' | 'Atrasado' = 'Atrasado';
       if (overallOkrScore >= 100) status = 'Cumplido';
@@ -2464,13 +2690,18 @@ class StorageService {
   public async saveCurriculum(plan: CurriculumPlan): Promise<CurriculumPlan[]> {
     const data = this.getData();
     if (!data.curricula) data.curricula = [];
-    data.curricula = [plan, ...data.curricula.filter((c) => c.id !== plan.id)].slice(0, 20);
+    const merged = [plan, ...data.curricula.filter((c) => c.id !== plan.id)];
+    const evicted = merged.slice(20);
+    data.curricula = merged.slice(0, 20);
     this.persist();
     const rt = getRuntimeStorageConfig();
     if (rt.storageBackend === 'bigquery' && rt.bqProjectId) {
       await upsertCurriculumInBigQuery(plan).catch((err) =>
         console.error('⚠️ [BigQuery] Error guardando ruta curricular IA:', err)
       );
+      for (const oldPlan of evicted) {
+        await deleteCurriculumInBigQuery(oldPlan.id).catch(() => undefined);
+      }
     }
     return data.curricula;
   }
@@ -2512,9 +2743,18 @@ class StorageService {
       (m) => m.riskStatus === 'Sin Uso'
     );
     const atRiskMembers = adoption.memberStatuses.filter((m) => m.riskStatus === 'En Riesgo');
-    const voucherReady = certs.voucherCandidates.filter(
-      (c) => c.status === 'Listo para Voucher' || c.readinessScore >= 65
+    const strictVoucherReady = certs.voucherCandidates.filter(
+      (c) => c.status === 'Listo para Voucher'
     );
+    const fallbackNearReady = certs.voucherCandidates.filter(
+      (c) => c.status === 'En Progreso Avanzado'
+    );
+    const useStrictReady = certs.certificationReadyCount > 0;
+    const voucherSegmentList = useStrictReady ? strictVoucherReady : fallbackNearReady;
+    const voucherSegmentCount = useStrictReady
+      ? certs.certificationReadyCount
+      : certs.advancedProgressCount ?? fallbackNearReady.length;
+
     const highPerformers = adoption.memberStatuses
       .filter((m) => m.activitiesCompleted >= 5)
       .sort((a, b) => b.activitiesCompleted - a.activitiesCompleted || b.hoursSpent - a.hoursSpent);
@@ -2528,7 +2768,7 @@ class StorageService {
             ? `${adoption.zeroActivityCount} licencias sin uso (${inactiveRosterMembers.length} identificadas en equipos + ${adoption.unidentifiedInactiveSeats} en padrón general)`
             : 'Colaboradores con asiento asignado que aún no inician su primer módulo',
         count: adoption.zeroActivityCount,
-        sampleRecipients: inactiveRosterMembers.slice(0, 15).map((m) => ({
+        sampleRecipients: inactiveRosterMembers.slice(0, 20).map((m) => ({
           name: m.name,
           email: m.email,
           team_name: m.team_name,
@@ -2545,11 +2785,11 @@ class StorageService {
         title: 'Usuarios en Riesgo (+30 Días Inactivos)',
         subtitle: 'Iniciaron capacitación anteriormente pero perdieron ritmo recientemente',
         count: adoption.atRiskCount,
-        sampleRecipients: atRiskMembers.slice(0, 15).map((m) => ({
+        sampleRecipients: atRiskMembers.slice(0, 20).map((m) => ({
           name: m.name,
           email: m.email,
           team_name: m.team_name,
-          detail: `Última vez hace ${m.daysSinceLastActivity} días (${m.hoursSpent}h)`,
+          detail: `Última vez hace ${m.daysSinceLastActivity ?? 31} días (${m.hoursSpent}h)`,
         })),
         suggestedStarterLab: {
           name: advLab.name,
@@ -2561,8 +2801,8 @@ class StorageService {
         id: 'voucher_ready',
         title: 'Candidatos a Certificación Oficial',
         subtitle: 'Talento con alto avance en ruta oficial listo para agendar examen Google Cloud',
-        count: certs.certificationReadyCount || voucherReady.length,
-        sampleRecipients: voucherReady.slice(0, 15).map((c) => ({
+        count: voucherSegmentCount,
+        sampleRecipients: voucherSegmentList.slice(0, 20).map((c) => ({
           name: c.name,
           email: c.email,
           team_name: c.team_name,
@@ -2580,7 +2820,7 @@ class StorageService {
         subtitle:
           'Estudiantes destacados (≥ 5 módulos aprobados) ideales para reconocer o invitar como mentores',
         count: highPerformers.length,
-        sampleRecipients: highPerformers.slice(0, 15).map((m) => ({
+        sampleRecipients: highPerformers.slice(0, 20).map((m) => ({
           name: m.name,
           email: m.email,
           team_name: m.team_name,
@@ -2604,7 +2844,28 @@ class StorageService {
 
     const data = this.getData();
     const idx = this.getIndex();
-    const completedActs = data.activities.filter(isSuccessfulCompletion);
+
+    // Deduplicate completed activities per (learner, contentId/activityName) keeping best score/duration
+    const dedupCompletedMap = new Map<string, LearningActivity>();
+    for (const a of data.activities) {
+      if (!isSuccessfulCompletion(a)) continue;
+      const email = (a.Member || '').trim().toLowerCase();
+      if (!email) continue;
+      const contentKey = (a['Content ID'] || a.Activity || '').trim().toLowerCase();
+      if (!contentKey) continue;
+      const key = `${email}::${contentKey}`;
+      const prev = dedupCompletedMap.get(key);
+      if (!prev) {
+        dedupCompletedMap.set(key, a);
+      } else {
+        const prevMins = Number(prev['Learning time (minutes)']) || 0;
+        const curMins = Number(a['Learning time (minutes)']) || 0;
+        if (curMins > prevMins) {
+          dedupCompletedMap.set(key, a);
+        }
+      }
+    }
+    const completedActs = Array.from(dedupCompletedMap.values());
 
     const SKILL_KEYWORDS = [
       'BigQuery',
@@ -2624,18 +2885,22 @@ class StorageService {
     const matchesKeyword = (act: LearningActivity, kw: string): boolean => {
       const q = kw.toLowerCase().trim();
       if (!q) return true;
-      const haystack = `${act.Activity || ''} ${act['Parent Name'] || ''} ${
-        act.category || ''
-      } ${act['Content ID'] || ''}`.toLowerCase();
+      const resolvedCat =
+        act.category ||
+        (act['Content ID'] ? idx.catalogById.get(act['Content ID'])?.category : '') ||
+        '';
+      const haystack = `${act.Activity || ''} ${act['Parent Name'] || ''} ${resolvedCat} ${
+        act['Content ID'] || ''
+      }`.toLowerCase();
       if (q === 'iam & security')
         return (
-          haystack.includes('iam') ||
+          /\biam\b/.test(haystack) ||
           haystack.includes('security') ||
           haystack.includes('seguridad')
         );
       if (q === 'networking / vpc')
         return (
-          haystack.includes('vpc') ||
+          /\bvpc\b/.test(haystack) ||
           haystack.includes('network') ||
           haystack.includes('load balanc')
         );
@@ -2643,25 +2908,39 @@ class StorageService {
         return (
           haystack.includes('terraform') ||
           haystack.includes('devops') ||
-          haystack.includes('sre') ||
+          /\bsre\b/.test(haystack) ||
           haystack.includes('monitoring') ||
           haystack.includes('deploy')
         );
+      if (q.length <= 3) {
+        const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return new RegExp(`\\b${escaped}\\b`, 'i').test(haystack);
+      }
       return haystack.includes(q);
     };
 
     const popularSkills = SKILL_KEYWORDS.map((skill) => {
       const emails = new Set<string>();
       for (const a of completedActs) {
-        if (matchesKeyword(a, skill)) emails.add(a.Member.toLowerCase());
+        const lower = (a.Member || '').trim().toLowerCase();
+        if (lower && matchesKeyword(a, skill)) emails.add(lower);
       }
       return { skill, expertsCount: emails.size };
     }).sort((a, b) => b.expertsCount - a.expertsCount);
 
     const learnerGroup = new Map<string, LearningActivity[]>();
+    const allDedupByEmail = new Map<string, LearningActivity[]>();
     for (const a of completedActs) {
+      const lower = (a.Member || '').trim().toLowerCase();
+      if (!lower) continue;
+      let userAll = allDedupByEmail.get(lower);
+      if (!userAll) {
+        userAll = [];
+        allDedupByEmail.set(lower, userAll);
+      }
+      userAll.push(a);
+
       if (!matchesKeyword(a, queryStr)) continue;
-      const lower = a.Member.toLowerCase();
       let list = learnerGroup.get(lower);
       if (!list) {
         list = [];
@@ -2692,13 +2971,20 @@ class StorageService {
       }
       const avgScore = scoreCnt > 0 ? Math.round(scoreSum / scoreCnt) : 100;
 
-      const allUserActs = (idx.activitiesByEmail.get(lower) || []).filter(isSuccessfulCompletion);
+      const allUserActs = allDedupByEmail.get(lower) || acts;
       const topSkills = SKILL_KEYWORDS.filter((sk) =>
         allUserActs.some((ua) => matchesKeyword(ua, sk))
       ).slice(0, 5);
       if (topSkills.length === 0) {
         const cats = Array.from(
-          new Set(acts.map((a) => a.category || 'Cloud Infrastructure'))
+          new Set(
+            acts.map(
+              (a) =>
+                a.category ||
+                (a['Content ID'] ? idx.catalogById.get(a['Content ID'])?.category : '') ||
+                'Cloud Infrastructure'
+            )
+          )
         );
         topSkills.push(...cats.slice(0, 3));
       }
@@ -2754,6 +3040,7 @@ class StorageService {
     if (this.analyticsCache.has('gamification')) return this.analyticsCache.get('gamification');
 
     const data = this.getData();
+    const idx = this.getIndex();
     const effectiveTeams = this.getEffectiveTeamsList();
     const activities = data.activities;
 
@@ -2769,14 +3056,17 @@ class StorageService {
         coursesCompleted: number;
         perfectScoresCount: number;
         minutes: number;
+        passedMinutes: number;
         scoreSum: number;
         scoreCnt: number;
-        categoriesSet: Set<string>;
+        labScoreSum: number;
+        labScoreCnt: number;
+        passedCategoriesSet: Set<string>;
       }
     >();
 
     for (const a of activities) {
-      const lower = (a.Member || '').toLowerCase();
+      const lower = (a.Member || '').trim().toLowerCase();
       if (!lower) continue;
       let p = playerMap.get(lower);
       if (!p) {
@@ -2791,18 +3081,26 @@ class StorageService {
           coursesCompleted: 0,
           perfectScoresCount: 0,
           minutes: 0,
+          passedMinutes: 0,
           scoreSum: 0,
           scoreCnt: 0,
-          categoriesSet: new Set(),
+          labScoreSum: 0,
+          labScoreCnt: 0,
+          passedCategoriesSet: new Set(),
         };
         playerMap.set(lower, p);
       }
 
       const mins = Number(a['Learning time (minutes)']) || 0;
       p.minutes += mins;
-      if (a.category) p.categoriesSet.add(a.category);
+      const resolvedCat =
+        a.category ||
+        (a['Content ID'] ? idx.catalogById.get(a['Content ID'])?.category : '') ||
+        '';
 
       if (isSuccessfulCompletion(a)) {
+        p.passedMinutes += mins;
+        if (resolvedCat) p.passedCategoriesSet.add(resolvedCat);
         if (a['Activity Type'] === 'Lab') {
           p.labsPassed += 1;
           p.points += 150;
@@ -2814,33 +3112,42 @@ class StorageService {
         p.points += 10;
       }
 
-      const g = parseFloat(a['Given Score']);
-      const mx = parseFloat(a['Maximum Score']);
-      if (!isNaN(g) && mx > 0) {
-        const pct = (g / mx) * 100;
-        p.scoreSum += pct;
-        p.scoreCnt += 1;
-        if (pct >= 100 && isSuccessfulCompletion(a)) {
-          p.perfectScoresCount += 1;
-          p.points += 50;
+      if (isFinishedActivity(a)) {
+        const g = parseFloat(a['Given Score']);
+        const mx = parseFloat(a['Maximum Score']);
+        if (!isNaN(g) && mx > 1) {
+          const pct = (g / mx) * 100;
+          p.scoreSum += pct;
+          p.scoreCnt += 1;
+          if (a['Activity Type'] === 'Lab') {
+            p.labScoreSum += pct;
+            p.labScoreCnt += 1;
+          }
+          if (pct >= 100 && isSuccessfulCompletion(a)) {
+            p.perfectScoresCount += 1;
+            p.points += 50;
+          }
         }
       }
+    }
 
-      p.points += Math.round((mins / 60) * 25);
+    // Add time-invested XP once per learner over verified passed minutes (prevents idle/unpassed timer farming)
+    for (const p of playerMap.values()) {
+      p.points += Math.round((p.passedMinutes / 60) * 25);
     }
 
     const computeBadges = (p: {
       labsPassed: number;
       coursesCompleted: number;
       perfectScoresCount: number;
-      minutes: number;
-      categoriesSet: Set<string>;
+      passedMinutes: number;
+      passedCategoriesSet: Set<string>;
     }): string[] => {
       const badges: string[] = [];
       if (p.labsPassed >= 10) badges.push('⚡ Maestro de Labs');
       if (p.perfectScoresCount >= 5) badges.push('🎯 Precisión 100%');
-      if (p.minutes >= 600) badges.push('🔥 Maratonista +10h');
-      if (p.categoriesSet.size >= 4) badges.push('🌐 Políglota Cloud');
+      if (p.passedMinutes >= 600) badges.push('🔥 Maratonista +10h');
+      if (p.passedCategoriesSet.size >= 4) badges.push('🌐 Políglota Cloud');
       if (p.coursesCompleted + p.labsPassed >= 20) badges.push('🏆 Leyenda Cloud');
       if (badges.length === 0) badges.push('🚀 Pionero Cloud');
       return badges;
@@ -2888,12 +3195,13 @@ class StorageService {
 
     const topLearner = sortedPlayers[0] || null;
     const topLabPlayer =
-      [...sortedPlayers].sort((a, b) => b.labsPassed - a.labsPassed || b.points - a.points)[0] ||
-      null;
+      sortedPlayers
+        .filter((p) => p.labsPassed > 0)
+        .sort((a, b) => b.labsPassed - a.labsPassed || b.points - a.points)[0] || null;
     const topTeam = teamLeagueRaw[0] || null;
 
     const result: GamificationStats = {
-      sprintName: 'Liga Corporativa Cloud & GenAI',
+      sprintName: 'Liga Cloud & GenAI Empresarial',
       sprintPeriod: 'Clasificación Histórica y Temporada 2026',
       hallOfFame: {
         learnerOfTheMonth: topLearner
@@ -2921,7 +3229,9 @@ class StorageService {
               team: topLabPlayer.team,
               labsPassed: topLabPlayer.labsPassed,
               avgScore:
-                topLabPlayer.scoreCnt > 0
+                topLabPlayer.labScoreCnt > 0
+                  ? Math.round(topLabPlayer.labScoreSum / topLabPlayer.labScoreCnt)
+                  : topLabPlayer.scoreCnt > 0
                   ? Math.round(topLabPlayer.scoreSum / topLabPlayer.scoreCnt)
                   : 100,
             }
@@ -2963,16 +3273,17 @@ class StorageService {
     let weekendCount = 0;
     let totalMinutes = 0;
 
+    const utcOffsetHours =
+      process.env.CORPORATE_UTC_OFFSET !== undefined
+        ? Number(process.env.CORPORATE_UTC_OFFSET) || 0
+        : -6;
+
     for (const a of activities) {
       const rawDate = a['Date started'] || a['Date completed'];
       if (!rawDate) continue;
       const utcDate = new Date(rawDate);
       if (isNaN(utcDate.getTime())) continue;
 
-      const utcOffsetHours =
-        process.env.CORPORATE_UTC_OFFSET !== undefined
-          ? Number(process.env.CORPORATE_UTC_OFFSET) || 0
-          : 0;
       const localMs = utcDate.getTime() + utcOffsetHours * 60 * 60 * 1000;
       const localDate = new Date(localMs);
 
@@ -3031,25 +3342,33 @@ class StorageService {
       hours: Math.round((dayMinutes[i] / 60) * 10) / 10,
     }));
 
-    const denom = totalValid || 1;
-    const workHoursPercentage = Math.round((workHoursCount / denom) * 100);
-    const weekendPercentage = Math.round((weekendCount / denom) * 100);
-    const afterHoursPercentage = Math.max(0, 100 - workHoursPercentage - weekendPercentage);
+    const workHoursPercentage =
+      totalValid > 0 ? Math.round((workHoursCount / totalValid) * 100) : 0;
+    const weekendPercentage =
+      totalValid > 0
+        ? Math.min(100 - workHoursPercentage, Math.round((weekendCount / totalValid) * 100))
+        : 0;
+    const afterHoursPercentage =
+      totalValid > 0 ? Math.max(0, 100 - workHoursPercentage - weekendPercentage) : 0;
     const avgSessionMinutes = totalValid > 0 ? Math.round(totalMinutes / totalValid) : 0;
 
     let policyRecommendation =
-      'La mayor parte del estudio ocurre dentro del horario laboral. Mantén bloques protegidos semanales para sostener el ritmo.';
-    if (afterHoursPercentage + weekendPercentage >= 35) {
-      policyRecommendation = `El ${
-        afterHoursPercentage + weekendPercentage
-      }% de las sesiones ocurren fuera de horario laboral o en fin de semana. Se recomienda instituir un bloque oficial de "2 Horas de Aprendizaje Protegido" los viernes por la mañana para evitar fatiga y elevar la adopción.`;
-    } else if (dayCounts[4] < dayCounts[peakDayIdx] * 0.4) {
-      policyRecommendation = `El pico actual se concentra en ${DAYS[peakDayIdx]} (${
-        HOUR_BLOCKS[peakBlockIdx]
-      }). Institucionalizar "Viernes de Cloud Labs" de ${Math.max(
-        45,
-        avgSessionMinutes
-      )} min permitiría activar a las licencias sin uso sin afectar la operación.`;
+      'Aún no se registran sesiones con marca de tiempo para calcular hábitos horarios.';
+    if (totalValid > 0) {
+      policyRecommendation =
+        'La mayor parte del estudio ocurre dentro del horario laboral. Mantén bloques protegidos semanales para sostener el ritmo.';
+      if (afterHoursPercentage + weekendPercentage >= 35) {
+        policyRecommendation = `El ${
+          afterHoursPercentage + weekendPercentage
+        }% de las sesiones ocurren fuera de horario laboral o en fin de semana. Se recomienda instituir un bloque oficial de "2 Horas de Aprendizaje Protegido" los viernes por la mañana para evitar fatiga y elevar la adopción.`;
+      } else if (dayCounts[4] < dayCounts[peakDayIdx] * 0.4) {
+        policyRecommendation = `El pico actual se concentra en ${DAYS[peakDayIdx]} (${
+          HOUR_BLOCKS[peakBlockIdx]
+        }). Institucionalizar "Viernes de Cloud Labs" de ${Math.max(
+          45,
+          avgSessionMinutes
+        )} min permitiría activar a las licencias sin uso sin afectar la operación.`;
+      }
     }
 
     const result: LearningPulseStats = {
@@ -3057,8 +3376,8 @@ class StorageService {
       workHoursPercentage,
       afterHoursPercentage,
       weekendPercentage,
-      peakDayName: DAYS[peakDayIdx],
-      peakHourBlock: HOUR_BLOCKS[peakBlockIdx],
+      peakDayName: totalValid > 0 ? DAYS[peakDayIdx] : 'Sin datos',
+      peakHourBlock: totalValid > 0 ? HOUR_BLOCKS[peakBlockIdx] : '—',
       avgSessionMinutes,
       policyRecommendation,
       dayDistribution,
@@ -3074,27 +3393,39 @@ class StorageService {
   // DASHBOARD 11: FINANCIAL SIMULATOR BASELINE
   // ==========================================
   public async computeFinanceBaseline(): Promise<FinanceBaselineStats> {
-    const [overall, adoption, certs, bench] = await Promise.all([
+    const idx = this.getIndex();
+    const [overall, adoption, certs] = await Promise.all([
       this.computeOverallStats(),
       this.computeAdoptionStats(),
       this.computeCertificationStats(),
-      this.computeBenchmarkingStats(),
     ]);
 
-    const advCount = certs.voucherCandidates.filter(
-      (c) => c.status === 'En Progreso Avanzado'
-    ).length;
+    const advCount =
+      certs.advancedProgressCount ??
+      certs.voucherCandidates.filter((c) => c.status === 'En Progreso Avanzado').length;
 
-    const teamSeatBreakdown = adoption.teamAdoption.map((ta) => {
-      const bRow = bench.rankings.find((r) => r.team_slug === ta.team_slug);
-      return {
-        team_name: ta.team_name,
-        totalSeats: ta.totalMembers,
-        activeSeats: ta.activeLearners,
-        unusedSeats: ta.inactiveLearners,
-        hoursTrained: bRow?.totalHours || 0,
-      };
-    });
+    // Attribute minutes strictly to each learner's primary team so Cost Center breakdown reconciles without multi-team double counting
+    const primaryTeamMinutes = new Map<string, number>();
+    for (const [email, acts] of idx.activitiesByEmail.entries()) {
+      const slugs = idx.memberTeamSlugs.get(email);
+      const primarySlug =
+        slugs && slugs.size > 0
+          ? Array.from(slugs)[0]
+          : acts[0]?.team_slug || ORG_GENERAL_TEAM_SLUG;
+      let mins = 0;
+      for (const a of acts) {
+        mins += Number(a['Learning time (minutes)']) || 0;
+      }
+      primaryTeamMinutes.set(primarySlug, (primaryTeamMinutes.get(primarySlug) || 0) + mins);
+    }
+
+    const teamSeatBreakdown = adoption.teamAdoption.map((ta) => ({
+      team_name: ta.team_name,
+      totalSeats: ta.totalMembers,
+      activeSeats: ta.activeLearners,
+      unusedSeats: ta.inactiveLearners,
+      hoursTrained: Number(((primaryTeamMinutes.get(ta.team_slug) || 0) / 60).toFixed(1)),
+    }));
 
     return {
       totalSeats: adoption.totalSeats,
@@ -3175,13 +3506,24 @@ class StorageService {
     if (idx < 0) return null;
 
     const current = data.teams[idx];
+    const nextName = updates.name !== undefined ? updates.name.trim() : undefined;
     const updated: Team = {
       ...current,
-      ...(updates.name !== undefined ? { name: updates.name.trim() } : {}),
+      ...(nextName !== undefined ? { name: nextName } : {}),
       ...(updates.description !== undefined ? { description: updates.description.trim() } : {}),
       ...(updates.active !== undefined ? { active: updates.active } : {}),
     };
     data.teams[idx] = updated;
+
+    if (nextName) {
+      for (const m of data.members) {
+        if (m.team_slug === cleanSlug) m.team_name = nextName;
+      }
+      for (const a of data.activities) {
+        if (a.team_slug === cleanSlug) a.team_name = nextName;
+      }
+    }
+
     this.persist();
     return updated;
   }
@@ -3244,9 +3586,9 @@ class StorageService {
     if (team) {
       team.member_count = totalTeamMembers;
     }
-    if (data.syncStatus?.counts) {
+    if (data.syncStatus?.counts && data.syncStatus.mode !== 'live') {
       data.syncStatus.counts.members = new Set(
-        data.members.map((m) => m.email.toLowerCase())
+        data.members.filter((m) => m.status !== 'revoked').map((m) => m.email.toLowerCase())
       ).size;
     }
 
@@ -3293,11 +3635,12 @@ class StorageService {
     return { updated };
   }
 
-  public async getAdminSkillsOverview(isLiveConfigured: boolean): Promise<AdminSkillsOverview> {
+  public async getAdminSkillsOverview(_isLiveConfigured: boolean): Promise<AdminSkillsOverview> {
     const data = this.getData();
     const idx = this.getIndex();
     const apiCfg = this.getApiConfig();
-    const contractedLicenses = apiCfg.contractedLicenses || 2000;
+    const mode: 'live' | 'demo' = data.syncStatus?.mode === 'live' ? 'live' : 'demo';
+    const contractedLicenses = this.getEffectiveSeatPool();
     const curricula = data.curricula || [];
 
     const uniqueActiveEmails = new Set<string>();
@@ -3374,15 +3717,30 @@ class StorageService {
       };
     });
 
-    const totalAssignedLicenses = uniqueActiveEmails.size;
+    const totalAssignedLicenses =
+      mode === 'live'
+        ? Math.min(
+            contractedLicenses,
+            Math.max(
+              uniqueActiveEmails.size,
+              data.orgStats?.accepted_invitations || 0,
+              idx.activitiesByEmail.size
+            )
+          )
+        : Math.min(contractedLicenses, uniqueActiveEmails.size);
+
+    const pendingInvitations =
+      mode === 'live'
+        ? Math.max(uniquePendingEmails.size, data.orgStats?.pending_invitations || 0)
+        : uniquePendingEmails.size;
 
     return {
-      mode: isLiveConfigured ? 'live' : 'demo',
+      mode,
       organizationSlug: apiCfg.organizationSlug || 'organizacion-demo',
       contractedLicenses,
       totalAssignedLicenses,
       availableLicenses: Math.max(0, contractedLicenses - totalAssignedLicenses),
-      pendingInvitations: uniquePendingEmails.size,
+      pendingInvitations,
       totalTeams: teamsOverview.length,
       teams: teamsOverview,
       auditLogs: data.adminLogs || [],
@@ -3417,13 +3775,15 @@ class StorageService {
       const effectiveTeamName =
         effectiveSlug === 'org-all'
           ? 'Toda la Organización'
+          : effectiveSlug === ORG_GENERAL_TEAM_SLUG
+          ? ORG_GENERAL_TEAM_NAME
           : idx.teamNameBySlug.get(effectiveSlug) || plan.deployedTeamName || plan.team_name;
 
-      // Resolve target learner emails for this cohort/team
+      // Resolve target learner emails for this cohort/team (excluding revoked seats)
       const learnerEmailsMap = new Map<string, Member>();
       if (effectiveSlug === 'org-all') {
         for (const m of data.members) {
-          if (!m.email) continue;
+          if (!m.email || m.status === 'revoked') continue;
           const lower = m.email.toLowerCase();
           if (!learnerEmailsMap.has(lower) || m.status === 'active') {
             learnerEmailsMap.set(lower, m);
@@ -3432,18 +3792,47 @@ class StorageService {
         // Include activity-only learners if org-all
         for (const email of idx.activitiesByEmail.keys()) {
           if (!learnerEmailsMap.has(email)) {
-            learnerEmailsMap.set(email, {
+            const hasOnlyRevoked = data.members.some(
+              (m) => m.email.toLowerCase() === email && m.status === 'revoked'
+            );
+            if (!hasOnlyRevoked) {
+              learnerEmailsMap.set(email, {
+                first_name: '',
+                last_name: '',
+                email,
+                status: 'active',
+                team_slug: ORG_GENERAL_TEAM_SLUG,
+              });
+            }
+          }
+        }
+      } else if (effectiveSlug === ORG_GENERAL_TEAM_SLUG) {
+        for (const m of data.members) {
+          if (m.team_slug === ORG_GENERAL_TEAM_SLUG && m.email && m.status !== 'revoked') {
+            const lower = m.email.toLowerCase();
+            if (!learnerEmailsMap.has(lower) || m.status === 'active') {
+              learnerEmailsMap.set(lower, m);
+            }
+          }
+        }
+        const generalActs = idx.activitiesByTeamSlug.get(ORG_GENERAL_TEAM_SLUG) || [];
+        for (const a of generalActs) {
+          const lower = (a.Member || '').trim().toLowerCase();
+          if (!lower || learnerEmailsMap.has(lower)) continue;
+          if (!idx.memberTeamSlugs.has(lower)) {
+            learnerEmailsMap.set(lower, {
               first_name: '',
               last_name: '',
-              email,
+              email: a.Member,
               status: 'active',
               team_slug: ORG_GENERAL_TEAM_SLUG,
+              team_name: ORG_GENERAL_TEAM_NAME,
             });
           }
         }
       } else {
         for (const m of data.members) {
-          if (m.team_slug === effectiveSlug && m.email) {
+          if (m.team_slug === effectiveSlug && m.email && m.status !== 'revoked') {
             const lower = m.email.toLowerCase();
             if (!learnerEmailsMap.has(lower) || m.status === 'active') {
               learnerEmailsMap.set(lower, m);
@@ -3501,11 +3890,13 @@ class StorageService {
 
             for (const ma of matchingActs) {
               learnerMinutes += Number(ma['Learning time (minutes)']) || 0;
-              const given = parseFloat(ma['Given Score']);
-              const max = parseFloat(ma['Maximum Score']);
-              if (!isNaN(given) && !isNaN(max) && max > 0) {
-                scoreSum += (given / max) * 100;
-                scoreCount++;
+              if (isFinishedActivity(ma)) {
+                const given = parseFloat(ma['Given Score']);
+                const max = parseFloat(ma['Maximum Score']);
+                if (!isNaN(given) && !isNaN(max) && max > 0) {
+                  scoreSum += (given / max) * 100;
+                  scoreCount++;
+                }
               }
               const d = ma['Date completed'] || ma['Date started'] || '';
               if (d && (!lastDate || d > lastDate)) {
@@ -3533,7 +3924,9 @@ class StorageService {
           formatNameFromEmail(memberObj.email);
         const memberTeamSlug = memberObj.team_slug || effectiveSlug;
         const memberTeamName =
-          idx.teamNameBySlug.get(memberTeamSlug) || memberObj.team_name || effectiveTeamName;
+          memberTeamSlug === ORG_GENERAL_TEAM_SLUG
+            ? ORG_GENERAL_TEAM_NAME
+            : idx.teamNameBySlug.get(memberTeamSlug) || memberObj.team_name || effectiveTeamName;
 
         learnerProgressList.push({
           email: memberObj.email,
@@ -3545,7 +3938,7 @@ class StorageService {
           totalModules,
           progressPct,
           hoursInCurriculum: Number((learnerMinutes / 60).toFixed(1)),
-          avgScore: scoreCount > 0 ? Math.round(scoreSum / scoreCount) : 0,
+          avgScore: scoreCount > 0 ? Math.round(scoreSum / scoreCount) : completedModules > 0 ? 100 : 0,
           lastActivityDate: lastDate ? lastDate.slice(0, 10) : null,
           statusLabel,
         });
@@ -3623,7 +4016,7 @@ class StorageService {
         overallCompletionPct,
         totalHoursInvested: Number((totalMinutesInCurriculum / 60).toFixed(1)),
         weeks: weeksCompliance,
-        learners: learnerProgressList.slice(0, 250),
+        learners: learnerProgressList.slice(0, 2000),
       };
     });
 
@@ -3688,13 +4081,12 @@ class StorageService {
       const category = a.category || catItem?.category || 'Cloud Infrastructure';
       availableCategoriesSet.add(category);
 
-      const emailLower = (a.Member || '').toLowerCase();
+      const emailLower = (a.Member || '').trim().toLowerCase();
       const memberSlugs = idx.memberTeamSlugs.get(emailLower);
       const primaryTeamSlug =
-        a.team_slug ||
-        (memberSlugs && memberSlugs.size > 0
+        memberSlugs && memberSlugs.size > 0
           ? Array.from(memberSlugs)[0]
-          : ORG_GENERAL_TEAM_SLUG);
+          : a.team_slug || ORG_GENERAL_TEAM_SLUG;
 
       // Team filter check
       if (teamFilter !== 'all') {
@@ -3707,10 +4099,10 @@ class StorageService {
       if (categoryFilter !== 'all' && category !== categoryFilter) continue;
 
       const isPassed = isSuccessfulCompletion(a);
-      const hasCompletedDate = Boolean((a['Date completed'] || '').trim());
+      const finished = isFinishedActivity(a);
       const statusLabel: EnrichedTrackingActivity['statusLabel'] = isPassed
         ? 'Aprobado'
-        : hasCompletedDate
+        : finished
         ? 'No Aprobado'
         : 'En Curso';
 
@@ -3728,7 +4120,9 @@ class StorageService {
         (memberObj ? `${memberObj.first_name || ''} ${memberObj.last_name || ''}`.trim() : '') ||
         formatNameFromEmail(a.Member || '');
       const teamName =
-        idx.teamNameBySlug.get(primaryTeamSlug) || a.team_name || ORG_GENERAL_TEAM_NAME;
+        primaryTeamSlug === ORG_GENERAL_TEAM_SLUG
+          ? ORG_GENERAL_TEAM_NAME
+          : idx.teamNameBySlug.get(primaryTeamSlug) || a.team_name || ORG_GENERAL_TEAM_NAME;
 
       if (qLower) {
         const hay = `${memberName} ${emailLower} ${a.Activity || ''} ${
@@ -3748,16 +4142,15 @@ class StorageService {
       const givenNum = parseFloat(a['Given Score']);
       const maxNum = parseFloat(a['Maximum Score']);
       let scorePct: number | null = null;
-      if (!isNaN(givenNum) && !isNaN(maxNum) && maxNum > 0) {
+      if (finished && !isNaN(givenNum) && !isNaN(maxNum) && maxNum > 0) {
         scorePct = Math.round((givenNum / maxNum) * 100);
         scoreSum += scorePct;
         scoreCount++;
       }
 
-      // Timeline aggregation by YYYY-MM (or YYYY-MM-DD when <= 60 days)
-      const startKey = (a['Date started'] || a['Date completed'] || '').slice(0, 10);
-      if (startKey) {
-        const bucketKey = startKey.slice(0, 7); // YYYY-MM clean executive buckets
+      // Timeline aggregation by YYYY-MM aligned to dateRef
+      if (dateRef) {
+        const bucketKey = dateRef.slice(0, 7);
         const cur = timelineMap.get(bucketKey) || { started: 0, passed: 0, minutes: 0 };
         cur.started += 1;
         if (isPassed) cur.passed += 1;
@@ -3805,8 +4198,8 @@ class StorageService {
         parentName: a['Parent Name'] || '',
         passed: isPassed,
         statusLabel,
-        givenScore: a['Given Score'] || '',
-        maxScore: a['Maximum Score'] || '',
+        givenScore: finished ? a['Given Score'] || '' : '',
+        maxScore: finished ? a['Maximum Score'] || '' : '',
         scorePct,
         minutesSpent: minutes,
         dateStarted: (a['Date started'] || '').slice(0, 16).replace('T', ' '),
@@ -3856,7 +4249,11 @@ class StorageService {
       }))
       .sort((a, b) => b.total - a.total);
 
-    const availableTeams = data.teams.map((t) => ({ slug: t.slug, name: t.name }));
+    const availableTeams = this.getEffectiveTeamsList().map((t) => ({
+      slug: t.slug,
+      name: t.name,
+    }));
+    const finishedFiltered = passedCount + failedCount;
 
     return {
       kpis: {
@@ -3864,7 +4261,7 @@ class StorageService {
         passedCount,
         inProgressCount,
         failedCount,
-        passRate: totalFiltered > 0 ? Math.round((passedCount / totalFiltered) * 100) : 0,
+        passRate: finishedFiltered > 0 ? Math.round((passedCount / finishedFiltered) * 100) : 0,
         totalHours: Number((totalMinutes / 60).toFixed(1)),
         uniqueLearners: learnerSet.size,
         avgScore: scoreCount > 0 ? Math.round(scoreSum / scoreCount) : 0,

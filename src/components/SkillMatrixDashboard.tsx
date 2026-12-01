@@ -204,7 +204,7 @@ export const SkillMatrixDashboard: React.FC<SkillMatrixDashboardProps> = ({
                             }}
                           >
                             <div className="font-bold text-xs">
-                              {cell.hours.toLocaleString(locale)}h
+                              {cell.hours > 0 ? `${cell.hours.toLocaleString(locale)}h` : '<0.1h'}
                             </div>
                             <div
                               className={`text-[10px] ${

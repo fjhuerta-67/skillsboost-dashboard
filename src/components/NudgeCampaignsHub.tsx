@@ -150,7 +150,12 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
           return (
             <button
               key={seg.id}
-              onClick={() => setSelectedSegmentId(seg.id)}
+              onClick={() => {
+                if (seg.id !== selectedSegmentId) {
+                  setSelectedSegmentId(seg.id);
+                  setDraft(null);
+                }
+              }}
               className={`text-left p-5 rounded-2xl border transition-all flex flex-col justify-between relative overflow-hidden cursor-pointer ${
                 isSelected ? `${accent.activeBg} shadow-sm` : 'google-card'
               }`}
@@ -252,7 +257,12 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => setChannel('email')}
+                    onClick={() => {
+                      if (channel !== 'email') {
+                        setChannel('email');
+                        setDraft(null);
+                      }
+                    }}
                     className={`flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
                       channel === 'email'
                         ? 'bg-[#E8F0FE] text-[#174EA6] border-[#AECBFA] font-semibold'
@@ -264,7 +274,12 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setChannel('chat')}
+                    onClick={() => {
+                      if (channel !== 'chat') {
+                        setChannel('chat');
+                        setDraft(null);
+                      }
+                    }}
                     className={`flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
                       channel === 'chat'
                         ? 'bg-[#E6F4EA] text-[#137333] border-[#A8DAB5] font-semibold'
@@ -292,7 +307,12 @@ export const NudgeCampaignsHub: React.FC<NudgeCampaignsHubProps> = ({
                     <button
                       key={t.id}
                       type="button"
-                      onClick={() => setTone(t.id)}
+                      onClick={() => {
+                        if (tone !== t.id) {
+                          setTone(t.id);
+                          setDraft(null);
+                        }
+                      }}
                       className={`py-1.5 rounded-full text-xs border transition-colors cursor-pointer ${
                         tone === t.id
                           ? 'bg-[#FCE8E6] text-[#C5221F] border-[#F6AEA9] font-semibold'

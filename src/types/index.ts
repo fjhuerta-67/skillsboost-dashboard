@@ -75,6 +75,8 @@ export interface OverallStats {
   totalTrainingsTaken: number;
   totalCompletions: number;
   totalPassed: number;
+  inProgressCount?: number;
+  failedCount?: number;
   passRate: number;
   totalHoursSpent: number;
   avgHoursPerPerson: number;
@@ -90,6 +92,7 @@ export interface OverallStats {
   officialPendingInvitations?: number;
   contractedLicenses?: number;
   topLearners: {
+    rank?: number;
     email: string;
     name: string;
     team: string;
@@ -276,6 +279,7 @@ export interface CertificationStats {
   totalPathsTracked: number;
   totalActivitiesInPaths: number;
   certificationReadyCount: number;
+  advancedProgressCount?: number;
   pathsOverview: {
     pathName: string;
     parentType: string;

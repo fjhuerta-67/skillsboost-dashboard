@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { AdoptionStats } from '../types';
 import { useLanguage } from '../contexts/LanguageContext';
 import {
@@ -52,6 +52,22 @@ export const AdoptionDashboard: React.FC<AdoptionDashboardProps> = ({
   >('Todos');
   const [funnelMode, setFunnelMode] = useState<'current' | 'historical'>('current');
   const [searchTerm, setSearchTerm] = useState('');
+
+  useEffect(() => {
+    if (!stats) return;
+    if (
+      funnelMode === 'historical' &&
+      (!stats.historicalSummary || stats.historicalSummary.totalInvitationsSent <= stats.totalSeats)
+    ) {
+      setFunnelMode('current');
+    }
+    if (
+      riskFilter === 'Cohorte Previa' &&
+      !stats.memberStatuses.some((m) => m.riskStatus === 'Cohorte Previa')
+    ) {
+      setRiskFilter('Todos');
+    }
+  }, [stats, funnelMode, riskFilter]);
 
   if (isLoading || !stats) {
     return (
@@ -118,7 +134,7 @@ export const AdoptionDashboard: React.FC<AdoptionDashboardProps> = ({
         </div>
 
         <a
-          href="/api/export/csv?type=adoption"
+          href={`/api/export/csv?type=adoption&lang=${lang}`}
           className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-full bg-[#1E8E3E] hover:bg-[#137333] text-white text-xs font-semibold transition-all shadow-sm shrink-0"
         >
           <Download className="w-4 h-4" />
@@ -326,7 +342,7 @@ export const AdoptionDashboard: React.FC<AdoptionDashboardProps> = ({
                 {tr('Embudo de Activación y Retención', 'Activation & Retention Funnel')}
               </h3>
               <p className="text-xs text-[#5F6368] mt-0.5">
-                {funnelMode === 'current'
+                {funnelMode === 'current' || !hist
                   ? tr(
                       `Conversión estricta sobre el cupo vigente de ${stats.totalSeats.toLocaleString(locale)} licencias (${yr})`,
                       `Strict conversion across the active pool of ${stats.totalSeats.toLocaleString(locale)} licenses (${yr})`
@@ -408,7 +424,9 @@ export const AdoptionDashboard: React.FC<AdoptionDashboardProps> = ({
                     className="flex items-center justify-between text-xs p-3 rounded-xl bg-[#F8FAFD] border border-[#E8EAED]"
                   >
                     <div className="pr-3">
-                      <div className="font-semibold text-[#202124] line-clamp-1">{c.name}</div>
+                      <div className="font-semibold text-[#202124] line-clamp-1">
+                        {tData(c.name)}
+                      </div>
                       <span className="text-[10px] text-[#5F6368]">
                         {tLabel(c.type)} • {c.startedCount.toLocaleString(locale)}{' '}
                         {tr('iniciados', 'started')} / {c.completedCount.toLocaleString(locale)}{' '}
@@ -581,81 +599,86 @@ export const AdoptionDashboard: React.FC<AdoptionDashboardProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E8EAED] text-xs">
-              {visibleMembers.map((m) => (
-                <tr
-                  key={m.email}
-                  onClick={() => m.activitiesStarted > 0 && onSelectMember(m.email)}
-                  className={`transition-colors ${
-                    m.activitiesStarted > 0
-                      ? 'hover:bg-[#F8FAFD] cursor-pointer'
-                      : 'hover:bg-[#F8FAFD]/60'
-                  }`}
-                >
-                  <td className="py-3 px-6">
-                    <div className="font-semibold text-[#202124]">{m.name}</div>
-                    <div className="text-[11px] font-mono text-[#5F6368]">{m.email}</div>
-                  </td>
-                  <td className="py-3 px-6 text-[#3C4043]">
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#F1F3F4] border border-[#DADCE0] text-[11px] font-medium">
-                      {tData(tLabel(m.team_name))}
-                    </span>
-                  </td>
-                  <td className="py-3 px-6 text-center">
-                    <span className="text-[11px] text-[#3C4043] font-medium">
-                      {tLabel(m.inviteStatus)}
-                    </span>
-                  </td>
-                  <td className="py-3 px-6 text-center">
-                    {m.riskStatus === 'Sin Uso' && (
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FCE8E6] text-[#C5221F] border border-[#FAD2CF]">
-                        {tr('Sin Uso (0 hrs)', 'Unused (0 hrs)')}
-                      </span>
-                    )}
-                    {m.riskStatus === 'En Riesgo' && (
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FEF7E0] text-[#B06000] border border-[#FEEFC3]">
-                        {tr(
-                          `En Riesgo (+${m.daysSinceLastActivity}d)`,
-                          `At Risk (+${m.daysSinceLastActivity}d)`
-                        )}
-                      </span>
-                    )}
-                    {m.riskStatus === 'Activo' && (
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#E6F4EA] text-[#137333] border border-[#CEEAD6]">
-                        {tr('Activo (≤30d)', 'Active (≤30d)')}
-                      </span>
-                    )}
-                    {m.riskStatus === 'Cohorte Previa' && (
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#F1F3F4] text-[#5F6368] border border-[#DADCE0]">
-                        {tr('Cohorte Previa', 'Prior Cohort')} (&lt;{yr})
-                      </span>
+              {visibleMembers.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-8 text-center text-[#5F6368]">
+                    {tr(
+                      'Ningún colaborador coincide con el filtro o criterio de búsqueda.',
+                      'No learners match the selected filter or search query.'
                     )}
                   </td>
-                  <td className="py-3 px-6 text-center font-mono text-[#3C4043]">
-                    {m.activitiesStarted.toLocaleString(locale)} /{' '}
-                    <span className="text-[#137333] font-bold">
-                      {m.activitiesCompleted.toLocaleString(locale)}
-                    </span>
-                  </td>
-                  <td className="py-3 px-6 text-center font-bold text-[#1A73E8]">
-                    {m.hoursSpent.toLocaleString(locale)} {tr('hrs', 'hrs')}
-                  </td>
-                  <td className="py-3 px-6 text-center text-[#5F6368] font-mono text-[11px]">
-                    {m.lastActivityDate ? m.lastActivityDate : tr('Nunca', 'Never')}
-                  </td>
-                  <td className="py-3 px-6 text-right">
-                    {m.activitiesStarted > 0 ? (
+                </tr>
+              ) : (
+                visibleMembers.map((m) => (
+                  <tr
+                    key={m.email}
+                    onClick={() => onSelectMember(m.email)}
+                    className="hover:bg-[#F8FAFD] cursor-pointer transition-colors group"
+                  >
+                    <td className="py-3 px-6">
+                      <div className="font-semibold text-[#202124] group-hover:text-[#1A73E8] transition-colors">
+                        {m.name}
+                      </div>
+                      <div className="text-[11px] font-mono text-[#5F6368]">{m.email}</div>
+                    </td>
+                    <td className="py-3 px-6 text-[#3C4043]">
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#F1F3F4] border border-[#DADCE0] text-[11px] font-medium">
+                        {tData(tLabel(m.team_name))}
+                      </span>
+                    </td>
+                    <td className="py-3 px-6 text-center">
+                      <span className="text-[11px] text-[#3C4043] font-medium">
+                        {tLabel(m.inviteStatus)}
+                      </span>
+                    </td>
+                    <td className="py-3 px-6 text-center">
+                      {m.riskStatus === 'Sin Uso' && (
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FCE8E6] text-[#C5221F] border border-[#FAD2CF]">
+                          {tr('Sin Uso (0 hrs)', 'Unused (0 hrs)')}
+                        </span>
+                      )}
+                      {m.riskStatus === 'En Riesgo' && (
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FEF7E0] text-[#B06000] border border-[#FEEFC3]">
+                          {tr(
+                            `En Riesgo (+${m.daysSinceLastActivity}d)`,
+                            `At Risk (+${m.daysSinceLastActivity}d)`
+                          )}
+                        </span>
+                      )}
+                      {m.riskStatus === 'Activo' && (
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#E6F4EA] text-[#137333] border border-[#CEEAD6]">
+                          {tr('Activo (≤30d)', 'Active (≤30d)')}
+                        </span>
+                      )}
+                      {m.riskStatus === 'Cohorte Previa' && (
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#F1F3F4] text-[#5F6368] border border-[#DADCE0]">
+                          {tr('Cohorte Previa', 'Prior Cohort')} (&lt;{yr})
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3 px-6 text-center font-mono text-[#3C4043]">
+                      {m.activitiesStarted.toLocaleString(locale)} /{' '}
+                      <span className="text-[#137333] font-bold">
+                        {m.activitiesCompleted.toLocaleString(locale)}
+                      </span>
+                    </td>
+                    <td className="py-3 px-6 text-center font-bold text-[#1A73E8]">
+                      {m.hoursSpent.toLocaleString(locale)} {tr('hrs', 'hrs')}
+                    </td>
+                    <td className="py-3 px-6 text-center text-[#5F6368] font-mono text-[11px]">
+                      {m.lastActivityDate ? m.lastActivityDate : tr('Nunca', 'Never')}
+                    </td>
+                    <td className="py-3 px-6 text-right">
                       <button
                         title={tr('Ver perfil del colaborador', 'View learner profile')}
                         className="text-[#1A73E8] hover:text-[#174EA6] p-1.5 rounded-full hover:bg-[#E8F0FE]"
                       >
                         <ChevronRight className="w-4 h-4" />
                       </button>
-                    ) : (
-                      <span className="text-[10px] text-[#9AA0A6]">—</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

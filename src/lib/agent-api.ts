@@ -706,13 +706,72 @@ const TOOL_EN_META: Record<string, { summary: string; description: string }> = {
   },
 };
 
+const PARAM_EN_DESC: Record<string, Record<string, string>> = {
+  list_teams_and_benchmarks: {
+    teamSlug: 'Optional. Exact slug of the team or cohort to inspect.',
+  },
+  search_cloud_talent_and_vouchers: {
+    skill: 'Technology keyword or cloud domain (e.g. "BigQuery", "Vertex AI", "GKE").',
+    limit: 'Maximum number of verified specialists to return (1 to 30, default 12).',
+  },
+  get_member_learning_profile: {
+    email: 'Corporate email address of the learner.',
+  },
+  get_curriculum_cohort_compliance: {
+    planId: 'Optional. Specific learning path ID to inspect.',
+  },
+  query_learning_activities: {
+    q: 'Search text by learner name, email, or course/lab title.',
+    teamSlug: 'Team slug to filter by (or "all" for all teams).',
+    status: 'Activity accreditation status.',
+    limit: 'Maximum number of activity rows to return (max 40, default 15).',
+  },
+  ask_skills_intelligence_advisor: {
+    question: 'Natural-language executive question about training, ROI, or cloud talent.',
+  },
+  generate_ai_learning_path: {
+    targetRole: 'Target job role or competency (e.g. "BigQuery Data Engineer").',
+    teamSlug: 'Recipient team slug (defaults to "org-all").',
+    weeksCount: 'Curriculum duration in weeks (1 to 12, default 4).',
+    hoursPerWeek: 'Weekly study budget in hours (1 to 20, default 3).',
+  },
+  deploy_cohort_to_google_skills: {
+    planId: 'Optional. Existing learning path ID to link its deep-links and cohort tracking.',
+    cohortName: 'Display name of the team or cohort in Google Skills.',
+    cohortSlug: 'Optional. Team identifier slug (auto-generated if omitted).',
+    description: 'Team description or study guide injected into Google Skills.',
+    emails: 'List of corporate email addresses to enroll in the cohort.',
+    assignLicenses: 'If true (default), activates licenses immediately in bulk.',
+  },
+  manage_team_licenses_bulk: {
+    teamSlug: 'Team slug in Google Skills.',
+    emails: 'Corporate email addresses whose licenses will be assigned or revoked.',
+    action: '"assign" to activate licenses or "remove" to reclaim them.',
+  },
+};
+
 export function getLocalizedToolsCatalog(lang: AppLanguage = 'es'): AgentToolDefinition[] {
   if (lang !== 'en') return AGENT_TOOLS_CATALOG;
-  return AGENT_TOOLS_CATALOG.map((t) => ({
-    ...t,
-    summary: TOOL_EN_META[t.name]?.summary || t.summary,
-    description: TOOL_EN_META[t.name]?.description || t.description,
-  }));
+  return AGENT_TOOLS_CATALOG.map((t) => {
+    const paramTranslations = PARAM_EN_DESC[t.name] || {};
+    const origProps = t.inputSchema?.properties || {};
+    const localizedProps: Record<string, any> = {};
+    for (const [k, v] of Object.entries<any>(origProps)) {
+      localizedProps[k] = {
+        ...v,
+        ...(paramTranslations[k] ? { description: paramTranslations[k] } : {}),
+      };
+    }
+    return {
+      ...t,
+      summary: TOOL_EN_META[t.name]?.summary || t.summary,
+      description: TOOL_EN_META[t.name]?.description || t.description,
+      inputSchema: {
+        ...t.inputSchema,
+        properties: localizedProps,
+      },
+    };
+  });
 }
 
 /**
@@ -781,7 +840,7 @@ export function buildOpenApiSpec(
                 properties: {
                   ok: { type: 'boolean' },
                   tool: { type: 'string' },
-                  data: { type: 'object' },
+                  data: { type: 'object', additionalProperties: true },
                 },
               },
             },
@@ -801,7 +860,7 @@ export function buildOpenApiSpec(
     openapi: '3.0.3',
     info: {
       title: 'Google Skills for Organizations — Gemini Enterprise Agent API',
-      version: '1.4.0',
+      version: '1.4.2',
       description: isEn
         ? 'Enterprise API optimized for Google Cloud Gemini Enterprise, Vertex AI Agent Builder, and Google ADK agents. Delivers sub-millisecond analytics (license ROI, skill gaps, Cloud Champions, activity tracking, and cohort compliance) plus live administrative actions against Google Skills API v2.'
         : 'API empresarial optimizada para agentes de Google Cloud Gemini Enterprise, Vertex AI Agent Builder y Google ADK. Permite consultar analítica en milisegundos (ROI de licencias, brechas de habilidades, Champions Cloud, seguimiento de actividades y cumplimiento de cohortes) y ejecutar acciones administrativas hacia Google Skills API v2.',
@@ -814,7 +873,7 @@ export function buildOpenApiSpec(
           : 'Instancia activa de SkillsBoost LXP Intelligence Suite',
       },
     ],
-    security: [{ BearerApiKey: [] }],
+    security: [{ BearerApiKey: [] }, { ApiKeyHeader: [] }],
     components: {
       securitySchemes: {
         BearerApiKey: {
@@ -824,6 +883,14 @@ export function buildOpenApiSpec(
           description: isEn
             ? 'Provide a key generated in the "API & Gemini Enterprise" tab (sbk_... prefix) or the configured AGENT_API_KEY.'
             : 'Ingresa una llave generada en la pestaña "API & Gemini Enterprise" (prefijo sbk_...) o el valor configurado en AGENT_API_KEY.',
+        },
+        ApiKeyHeader: {
+          type: 'apiKey',
+          in: 'header',
+          name: 'X-API-Key',
+          description: isEn
+            ? 'Alternative API key header (X-API-Key: sbk_...) supported across all /api/v1/agent/*, /mcp, and /api/v1/a2a endpoints.'
+            : 'Encabezado alternativo de API Key (X-API-Key: sbk_...) soportado en todos los endpoints /api/v1/agent/*, /mcp y /api/v1/a2a.',
         },
       },
     },
@@ -845,7 +912,7 @@ export function buildA2AAgentCard(
       ? 'Specialist agent for Google Skills license adoption & ROI, technical skill gap detection, Google Cloud certification readiness, AI curriculum design, and cohort provisioning.'
       : 'Agente especialista en adopción de licencias Google Skills, detección de brechas técnicas, elegibilidad de certificaciones Google Cloud, diseño de rutas curriculares con IA y administración de cohortes.',
     url: `${baseUrl}/api/v1/a2a`,
-    version: '1.4.0',
+    version: '1.4.2',
     protocolVersion: '0.2.1',
     capabilities: {
       streaming: false,
@@ -855,7 +922,7 @@ export function buildA2AAgentCard(
     defaultInputModes: ['text/plain', 'application/json'],
     defaultOutputModes: ['text/markdown', 'application/json'],
     authentication: {
-      schemes: ['Bearer'],
+      schemes: ['Bearer', 'ApiKey'],
     },
     skills: [
       {
@@ -918,15 +985,31 @@ export async function handleMcpJsonRpc(
 ): Promise<{ status: number; body?: any }> {
   const isEn = lang === 'en';
   const localizedCatalog = getLocalizedToolsCatalog(lang);
+
+  if (Array.isArray(payload) && payload.length === 0) {
+    return {
+      status: 400,
+      body: {
+        jsonrpc: '2.0',
+        id: null,
+        error: {
+          code: -32600,
+          message: isEn ? 'Empty JSON-RPC batch is invalid.' : 'Lote JSON-RPC vacío inválido.',
+        },
+      },
+    };
+  }
+
   const processSingle = async (rpc: any) => {
-    const id = rpc?.id ?? null;
+    const isNotification = rpc && typeof rpc === 'object' && !('id' in rpc);
+    const id = isNotification ? undefined : rpc?.id ?? null;
     const method = String(rpc?.method || '');
     const params = rpc?.params || {};
 
     if (!rpc || rpc.jsonrpc !== '2.0' || !method) {
       return {
         jsonrpc: '2.0',
-        id,
+        id: id ?? null,
         error: {
           code: -32600,
           message: isEn ? 'Invalid JSON-RPC 2.0 request.' : 'Solicitud JSON-RPC 2.0 inválida.',
@@ -934,8 +1017,8 @@ export async function handleMcpJsonRpc(
       };
     }
 
-    // Notifications (no id) require no response object
-    if (id === null && method.startsWith('notifications/')) {
+    // JSON-RPC 2.0 Notifications (no "id" property) require no response object
+    if (isNotification || (id === null && method.startsWith('notifications/'))) {
       return null;
     }
 
@@ -948,7 +1031,7 @@ export async function handleMcpJsonRpc(
             protocolVersion: params.protocolVersion || '2025-03-26',
             serverInfo: {
               name: 'skillsboost-lxp-mcp-server',
-              version: '1.4.0',
+              version: '1.4.2',
             },
             capabilities: {
               tools: { listChanged: false },
@@ -984,7 +1067,12 @@ export async function handleMcpJsonRpc(
           return {
             jsonrpc: '2.0',
             id,
-            error: { code: -32602, message: `Herramienta MCP no encontrada: ${toolName}` },
+            error: {
+              code: -32602,
+              message: isEn
+                ? `MCP tool not found: ${toolName}`
+                : `Herramienta MCP no encontrada: ${toolName}`,
+            },
           };
         }
         if (!grantedScopes.includes(toolDef.requiredScope)) {
@@ -996,14 +1084,19 @@ export async function handleMcpJsonRpc(
               content: [
                 {
                   type: 'text',
-                  text: `Permiso denegado: la herramienta "${toolName}" requiere el scope "${toolDef.requiredScope}".`,
+                  text: isEn
+                    ? `Permission denied: tool "${toolName}" requires scope "${toolDef.requiredScope}".`
+                    : `Permiso denegado: la herramienta "${toolName}" requiere el scope "${toolDef.requiredScope}".`,
                 },
               ],
             },
           };
         }
 
-        const output = await executeAgentTool(toolName, params.arguments || {});
+        const output = await executeAgentTool(toolName, {
+          ...(params.arguments || {}),
+          lang,
+        });
         return {
           jsonrpc: '2.0',
           id,
@@ -1027,15 +1120,21 @@ export async function handleMcpJsonRpc(
             resources: [
               {
                 uri: 'skillsboost://kpis/executive-summary',
-                name: 'Resumen Ejecutivo de KPIs y Licencias Google Skills',
+                name: isEn
+                  ? 'Google Skills Executive KPIs & License ROI Summary'
+                  : 'Resumen Ejecutivo de KPIs y Licencias Google Skills',
                 mimeType: 'application/json',
-                description: 'Estado actual de horas, aprobación, adopción de licencias y OKRs.',
+                description: isEn
+                  ? 'Live snapshot of hours, pass rate, license adoption, and quarterly OKRs.'
+                  : 'Estado actual de horas, aprobación, adopción de licencias y OKRs.',
               },
               {
                 uri: `${baseUrl}/openapi.json`,
-                name: 'Especificación OpenAPI 3.0.3',
+                name: isEn ? 'OpenAPI 3.0.3 Specification' : 'Especificación OpenAPI 3.0.3',
                 mimeType: 'application/json',
-                description: 'Contrato OpenAPI completo para agentes de Gemini Enterprise.',
+                description: isEn
+                  ? 'Complete OpenAPI contract for Gemini Enterprise agents.'
+                  : 'Contrato OpenAPI completo para agentes de Gemini Enterprise.',
               },
             ],
           },
@@ -1060,17 +1159,39 @@ export async function handleMcpJsonRpc(
             },
           };
         }
+        if (uri === `${baseUrl}/openapi.json` || uri.endsWith('/openapi.json')) {
+          const spec = buildOpenApiSpec(baseUrl, lang);
+          return {
+            jsonrpc: '2.0',
+            id,
+            result: {
+              contents: [
+                {
+                  uri,
+                  mimeType: 'application/json',
+                  text: JSON.stringify(spec, null, 2),
+                },
+              ],
+            },
+          };
+        }
         return {
           jsonrpc: '2.0',
           id,
-          error: { code: -32602, message: `Recurso MCP no encontrado: ${uri}` },
+          error: {
+            code: -32602,
+            message: isEn ? `MCP resource not found: ${uri}` : `Recurso MCP no encontrado: ${uri}`,
+          },
         };
       }
 
       return {
         jsonrpc: '2.0',
         id,
-        error: { code: -32601, message: `Método MCP no soportado: ${method}` },
+        error: {
+          code: -32601,
+          message: isEn ? `Unsupported MCP method: ${method}` : `Método MCP no soportado: ${method}`,
+        },
       };
     } catch (err: any) {
       return {
@@ -1078,7 +1199,14 @@ export async function handleMcpJsonRpc(
         id,
         result: {
           isError: true,
-          content: [{ type: 'text', text: `Error ejecutando ${method}: ${err.message}` }],
+          content: [
+            {
+              type: 'text',
+              text: isEn
+                ? `Error executing ${method}: ${err.message}`
+                : `Error ejecutando ${method}: ${err.message}`,
+            },
+          ],
         },
       };
     }

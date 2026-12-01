@@ -78,6 +78,7 @@ export class SkillsApiClient {
         'Content-Type': 'application/x-www-form-urlencoded',
       },
       body: params.toString(),
+      signal: AbortSignal.timeout(25000),
     });
 
     if (!response.ok) {
@@ -107,7 +108,11 @@ export class SkillsApiClient {
       ...((options.headers as Record<string, string>) || {}),
     };
 
-    const res = await fetch(url, { ...options, headers });
+    const res = await fetch(url, {
+      ...options,
+      headers,
+      signal: options.signal || AbortSignal.timeout(30000),
+    });
     if (!res.ok) {
       const err = await res.text();
       throw new Error(`Skills API error ${res.status} [${url}]: ${err}`);
@@ -128,7 +133,7 @@ export class SkillsApiClient {
    * GET /api/v2/organizations/{slug}/learning_catalog
    */
   public async fetchLearningCatalog(page = 1, perPage = 500): Promise<CatalogItem[]> {
-    const endpoint = `/organizations/${this.organizationSlug}/learning_catalog?page=${page}&per_page=${perPage}`;
+    const endpoint = `/organizations/${encodeURIComponent(this.organizationSlug)}/learning_catalog?page=${page}&per_page=${perPage}`;
     const rawItems = await this.request<any[]>(endpoint);
     return (rawItems || []).map((item) => ({
       content_id: item.content_id || item.id || '',
@@ -165,7 +170,7 @@ export class SkillsApiClient {
    * GET /api/v2/organizations/{slug}/teams
    */
   public async fetchTeams(page = 1, perPage = 100): Promise<Team[]> {
-    const endpoint = `/organizations/${this.organizationSlug}/teams?page=${page}&per_page=${perPage}`;
+    const endpoint = `/organizations/${encodeURIComponent(this.organizationSlug)}/teams?page=${page}&per_page=${perPage}`;
     return this.request<Team[]>(endpoint);
   }
 
@@ -188,7 +193,7 @@ export class SkillsApiClient {
    * GET /api/v2/organizations/{slug}/teams/{team_slug}/members
    */
   public async fetchTeamMembers(teamSlug: string, page = 1, perPage = 100): Promise<Member[]> {
-    const endpoint = `/organizations/${this.organizationSlug}/teams/${teamSlug}/members?page=${page}&per_page=${perPage}`;
+    const endpoint = `/organizations/${encodeURIComponent(this.organizationSlug)}/teams/${encodeURIComponent(teamSlug)}/members?page=${page}&per_page=${perPage}`;
     const members = await this.request<any[]>(endpoint);
     return (members || []).map((m) => ({
       first_name: m.first_name || '',
@@ -346,7 +351,7 @@ export class SkillsApiClient {
     if (params.teamSlug) {
       query.append('organization_team_slug', params.teamSlug);
     }
-    const endpoint = `/organizations/${this.organizationSlug}/stats?${query.toString()}`;
+    const endpoint = `/organizations/${encodeURIComponent(this.organizationSlug)}/stats?${query.toString()}`;
     return this.request<{ code: number; operation_id: number; started_at: string }>(endpoint, {
       method: 'POST',
     });
@@ -386,7 +391,7 @@ export class SkillsApiClient {
     intervalMs = 5000,
     onProgress?: (attempt: number, elapsedSec: number) => Promise<void> | void
   ): Promise<any> {
-    const endpoint = `/operations/${operationId}`;
+    const endpoint = `/operations/${encodeURIComponent(String(operationId))}`;
     const startedMs = Date.now();
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -417,7 +422,7 @@ export class SkillsApiClient {
     report_type: string;
     report_data: LearningActivity[];
   }> {
-    const endpoint = `/reports/${reportId}`;
+    const endpoint = `/reports/${encodeURIComponent(String(reportId))}`;
     return this.request<{
       report_id: string;
       report_type: string;
@@ -429,43 +434,23 @@ export class SkillsApiClient {
    * Helper heuristic to categorize courses based on title and description keywords
    */
   public classifyCategory(name: string, description: string): string {
-    const text = `${name} ${description}`.toLowerCase();
+    const text = `${name || ''} ${description || ''}`.toLowerCase();
     if (
       text.includes('generative ai') ||
+      text.includes('gen ai') ||
+      text.includes('genai') ||
       text.includes('gemini') ||
       text.includes('machine learning') ||
       text.includes('tensorflow') ||
       text.includes('vertex ai') ||
-      text.includes('ai') ||
-      text.includes('llm')
+      /\bai\b/.test(text) ||
+      /\bllms?\b/.test(text)
     ) {
       return 'AI & Machine Learning';
     }
     if (
-      text.includes('bigquery') ||
-      text.includes('data') ||
-      text.includes('dataproc') ||
-      text.includes('dataflow') ||
-      text.includes('analytics') ||
-      text.includes('sql') ||
-      text.includes('looker') ||
-      text.includes('lakehouse')
-    ) {
-      return 'Data & Analytics';
-    }
-    if (
-      text.includes('security') ||
-      text.includes('iam') ||
-      text.includes('compliance') ||
-      text.includes('identity') ||
-      text.includes('kms') ||
-      text.includes('shield')
-    ) {
-      return 'Cloud Security & IAM';
-    }
-    if (
       text.includes('kubernetes') ||
-      text.includes('gke') ||
+      /\bgke\b/.test(text) ||
       text.includes('docker') ||
       text.includes('container') ||
       text.includes('cloud run')
@@ -473,8 +458,31 @@ export class SkillsApiClient {
       return 'Containers & Kubernetes';
     }
     if (
+      text.includes('bigquery') ||
+      /\bdata\b/.test(text) ||
+      text.includes('dataproc') ||
+      text.includes('dataflow') ||
+      text.includes('analytics') ||
+      /\bsql\b/.test(text) ||
+      text.includes('looker') ||
+      text.includes('lakehouse')
+    ) {
+      return 'Data & Analytics';
+    }
+    if (
+      text.includes('security') ||
+      /\biam\b/.test(text) ||
+      text.includes('compliance') ||
+      text.includes('identity') ||
+      /\bkms\b/.test(text) ||
+      text.includes('shield') ||
+      text.includes('armor')
+    ) {
+      return 'Cloud Security & IAM';
+    }
+    if (
       text.includes('devops') ||
-      text.includes('sre') ||
+      /\bsre\b/.test(text) ||
       text.includes('terraform') ||
       text.includes('ci/cd') ||
       text.includes('monitoring') ||

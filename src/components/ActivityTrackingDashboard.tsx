@@ -136,16 +136,14 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
       const data: { ok: boolean } & CurriculumComplianceResponse = await res.json();
       if (data.ok && Array.isArray(data.plans)) {
         setCompliancePlans(data.plans);
-        if (!selectedPlanId && data.plans.length > 0) {
-          setSelectedPlanId(focusedPlanId || data.plans[0].planId);
-        }
+        setSelectedPlanId((prev) => prev || focusedPlanId || data.plans[0]?.planId || '');
       }
     } catch (err) {
       console.error('Error loading curriculum compliance:', err);
     } finally {
       setLoadingCompliance(false);
     }
-  }, [focusedPlanId, selectedPlanId]);
+  }, [focusedPlanId]);
 
   const fetchActivityTracking = useCallback(async () => {
     setLoadingTracking(true);
@@ -213,10 +211,40 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
     setPage(1);
   };
 
-  const exportCurrentActivitiesCsv = () => {
-    if (!tracking || tracking.items.length === 0) return;
+  const exportCurrentActivitiesCsv = async () => {
+    if (!tracking || tracking.pagination.totalFiltered === 0) return;
+    let exportItems = tracking.items;
+    try {
+      if (tracking.pagination.totalFiltered > tracking.items.length) {
+        const allFetched: typeof tracking.items = [];
+        const maxPages = Math.min(25, Math.ceil(tracking.pagination.totalFiltered / 200));
+        for (let p = 1; p <= maxPages; p++) {
+          const params = new URLSearchParams({
+            q: debouncedQuery,
+            teamSlug: teamFilter,
+            activityType: typeFilter,
+            category: categoryFilter,
+            status: statusFilter,
+            startDate,
+            endDate,
+            page: String(p),
+            pageSize: '200',
+          });
+          const res = await fetch(`/api/analytics/activity-tracking?${params.toString()}`);
+          const json = await res.json();
+          if (json?.ok && Array.isArray(json.tracking?.items)) {
+            allFetched.push(...json.tracking.items);
+          }
+        }
+        if (allFetched.length > 0) exportItems = allFetched;
+      }
+    } catch {
+      // Fallback to currently loaded items
+    }
+
     const esc = (v: unknown) => {
-      const s = v === null || v === undefined ? '' : String(v);
+      const raw = v === null || v === undefined ? '' : String(v);
+      const s = /^[=+\-@]/.test(raw) && !/^-\d+(\.\d+)?$/.test(raw) ? `'${raw}` : raw;
       return s.includes(',') || s.includes('"') || s.includes('\n')
         ? `"${s.replace(/"/g, '""')}"`
         : s;
@@ -230,13 +258,13 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
         tr('Tipo', 'Type'),
         tr('Dominio', 'Domain'),
         tr('Estado', 'Status'),
-        tr('Calificacion %', 'Score %'),
+        tr('Calificación %', 'Score %'),
         tr('Minutos', 'Minutes'),
         tr('Fecha Inicio', 'Start Date'),
         tr('Fecha Fin', 'Completion Date'),
         tr('Deep Link Google Skills', 'Google Skills Deep Link'),
       ].join(','),
-      ...tracking.items.map((it) =>
+      ...exportItems.map((it) =>
         [
           esc(it.memberName),
           esc(it.memberEmail),
@@ -871,7 +899,11 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                   </label>
                   <select
                     value={activeCompliancePlan.planId}
-                    onChange={(e) => setSelectedPlanId(e.target.value)}
+                    onChange={(e) => {
+                      setSelectedPlanId(e.target.value);
+                      setLearnerSearch('');
+                      setLearnerStageFilter('all');
+                    }}
                     className="w-full md:max-w-xl bg-white border border-[#DADCE0] rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#202124] focus:outline-none focus:border-[#9334E6]"
                   >
                     {compliancePlans.map((p) => (
@@ -1185,6 +1217,8 @@ export const ActivityTrackingDashboard: React.FC<ActivityTrackingDashboardProps>
                                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                   l.licenseStatus === 'active'
                                     ? 'bg-[#E6F4EA] text-[#137333]'
+                                    : l.licenseStatus === 'revoked'
+                                    ? 'bg-[#FCE8E6] text-[#C5221F]'
                                     : 'bg-[#FEF7E0] text-[#B06000]'
                                 }`}
                               >

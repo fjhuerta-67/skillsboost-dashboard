@@ -25,10 +25,14 @@ export const TalentFinderDashboard: React.FC<TalentFinderDashboardProps> = ({
   const [searching, setSearching] = useState(false);
 
   useEffect(() => {
-    if (initialData && !directory) {
+    if (!initialData) return;
+    if (!query.trim()) {
       setDirectory(initialData);
+    } else {
+      void executeSearch(query);
     }
-  }, [initialData, directory]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialData]);
 
   const executeSearch = async (skillQuery: string) => {
     setQuery(skillQuery);

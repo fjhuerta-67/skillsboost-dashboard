@@ -178,19 +178,30 @@ const LABEL_MAP_EN: Record<string, string> = {
   revoked: 'Revoked',
   Revocado: 'Revoked',
 
-  // Fallback teams
+  // Fallback teams & statuses
   'Organization Member': 'Organization Member',
   'Miembro de la Organización': 'Organization Member',
   Unassigned: 'Unassigned',
   unassigned: 'Unassigned',
   'Sin Asignar': 'Unassigned',
+  'En Curso': 'In Progress',
+  'No Aprobado': 'Not Passed',
+  Aprobado: 'Passed',
+  Completada: 'Completed',
+  'Sin Iniciar': 'Not Started',
+  'Sin Uso': 'Unused',
+  'En Riesgo': 'At Risk',
+  'Cohorte Previa': 'Prior Cohort',
+  'Champion Oro': 'Gold Champion',
+  'Especialista Plata': 'Silver Specialist',
+  'Practicante Bronce': 'Bronze Practitioner',
 };
 
 export function translateLabel(value?: string | null, lang?: AppLanguage): string {
   if (!value) return '';
   const effective = lang || activeClientLang;
   if (effective === 'en') {
-    return LABEL_MAP_EN[value] || value;
+    return LABEL_MAP_EN[value] || EXACT_BACKEND_EN_MAP[value] || value;
   }
   return LABEL_MAP_ES[value] || value;
 }
@@ -212,11 +223,16 @@ const EXACT_BACKEND_EN_MAP: Record<string, string> = {
     'All-Time Accepted Invitations (incl. seat rotation)',
   'Colaboradores Formados Históricos (≥ 1 módulo)': 'All-Time Trained Learners (≥ 1 module)',
   'Aprendices Recurrentes Históricos (≥ 3 módulos)': 'All-Time Recurring Learners (≥ 3 modules)',
+  'Cupo de Licencias Contratadas (Vigentes)': 'Contracted Licenses Pool (Active)',
   'Licencias Contratadas (Pool Anual)': 'Contracted Licenses (Annual Pool)',
+  'Licencias Asignadas': 'Assigned Licenses',
+  'Invitaciones Aceptadas (Cuentas Activas)': 'Accepted Invitations (Active Accounts)',
+  'Estudiantes con ≥ 1 Curso / Lab Iniciado': 'Learners with ≥ 1 Started Course / Lab',
   'Asientos Asignados en Padrón': 'Assigned Roster Seats',
   'Colaboradores con ≥ 1 Módulo Iniciado': 'Learners with ≥ 1 Started Module',
   'Licencias Sin Uso': 'Unused Licenses',
   'Licencias Sin Uso (0 Módulos)': 'Unused Licenses (0 Modules)',
+  'Licencias Sin Actividad (0 Horas)': 'Inactive Licenses (0 Hours)',
   'Colaboradores con asiento asignado que aún no inician su primer módulo':
     'Learners with an assigned seat who have not started their first module yet',
   '0 módulos iniciados': '0 modules started',
@@ -226,6 +242,8 @@ const EXACT_BACKEND_EN_MAP: Record<string, string> = {
   'Candidatos a Certificación Oficial': 'Official Certification Candidates',
   'Colaboradores con alta preparación práctica listos para patrocinio de voucher':
     'Learners with strong hands-on readiness eligible for exam voucher sponsorship',
+  'Talento con alto avance en ruta oficial listo para agendar examen Google Cloud':
+    'High-readiness talent on official tracks ready to schedule a Google Cloud exam',
   'Guía Oficial de Preparación para Certificación Google Cloud':
     'Official Google Cloud Certification Preparation Guide',
   'Campeones Cloud & Alto Desempeño': 'Cloud Champions & High Performers',
@@ -236,6 +254,8 @@ const EXACT_BACKEND_EN_MAP: Record<string, string> = {
   '🔥 Maratonista +10h': '🔥 +10h Marathoner',
   '🌐 Políglota Cloud': '🌐 Cloud Polyglot',
   '🚀 Pionero Cloud': '🚀 Cloud Pioneer',
+  '🏆 Leyenda Cloud': '🏆 Cloud Legend',
+  'Liga Cloud & GenAI Empresarial': 'Enterprise Cloud & GenAI League',
   'Clasificación Histórica y Temporada 2026': 'All-Time & 2026 Season Standings',
   Lunes: 'Monday',
   Martes: 'Tuesday',
@@ -251,16 +271,26 @@ const EXACT_BACKEND_EN_MAP: Record<string, string> = {
   Vie: 'Fri',
   Sáb: 'Sat',
   Dom: 'Sun',
+  'Sin datos': 'No data yet',
+  'Aún no se registran sesiones con marca de tiempo para calcular hábitos horarios.':
+    'No timestamped learning sessions recorded yet to analyze study windows.',
   'La mayor parte del estudio ocurre dentro del horario laboral. Mantén bloques protegidos semanales para sostener el ritmo.':
     'Most learning takes place during business hours. Keep weekly protected learning blocks to sustain momentum.',
   'Actividad sin título': 'Untitled activity',
   'Listo para Voucher': 'Voucher Ready',
   'En Progreso Avanzado': 'Advanced Progress',
   'En Progreso': 'In Progress',
+  'En Curso': 'In Progress',
+  'No Aprobado': 'Not Passed',
+  Aprobado: 'Passed',
+  Completada: 'Completed',
   Inicial: 'Initial',
   Intermedio: 'Intermediate',
   Avanzado: 'Advanced',
   'Champion Cloud': 'Cloud Champion',
+  'Champion Oro': 'Gold Champion',
+  'Especialista Plata': 'Silver Specialist',
+  'Practicante Bronce': 'Bronze Practitioner',
   'Apto para Certificación': 'Certification Ready',
   'En Preparación Avanzada': 'Advanced Preparation',
   'Etapa Fundacional': 'Foundational Stage',
@@ -282,6 +312,8 @@ const PATTERN_BACKEND_EN: Array<[RegExp, string | ((...args: string[]) => string
   [/^Liga Cloud & GenAI.*$/i, 'Enterprise Cloud & GenAI League'],
   [/^🏆 Leyenda .*$/i, '🏆 Cloud Legend'],
   [/^Aceleración Técnica — (.+)$/, 'Technical Acceleration — $1'],
+  [/^Fundamentos Cloud & GenAI — (.+)$/, 'Cloud & GenAI Foundations — $1'],
+  [/^Invitaciones Emitidas Acumuladas \((.+)\)$/, 'Cumulative Invitations Sent ($1)'],
   [/^Con Uso de Licencia en (\d+) \(≥ 1 módulo\)$/, 'Active License Usage in $1 (≥ 1 module)'],
   [/^Aprendices Recurrentes en (\d+) \(≥ 3 módulos\)$/, 'Recurring Learners in $1 (≥ 3 modules)'],
   [
@@ -289,6 +321,8 @@ const PATTERN_BACKEND_EN: Array<[RegExp, string | ((...args: string[]) => string
     '$1 unused licenses ($2 identified in teams + $3 in general roster)',
   ],
   [/^Última vez hace (\d+) días \((.+)\)$/, 'Last active $1 days ago ($2)'],
+  [/^(\d+)% listo — (.+)$/, '$1% ready — $2'],
+  [/^(\d+) aprobados \((.+)\)$/, '$1 passed ($2)'],
   [
     /^El (\d+)% de las sesiones ocurren fuera de horario laboral o en fin de semana\..*$/,
     '$1% of learning sessions occur after hours or on weekends. Establishing an official Friday morning "2-Hour Protected Learning Block" is recommended to prevent burnout and boost adoption.',
@@ -298,6 +332,7 @@ const PATTERN_BACKEND_EN: Array<[RegExp, string | ((...args: string[]) => string
     (_m, day, block, mins) =>
       `Current peak activity is on ${EXACT_BACKEND_EN_MAP[day] || day} (${block}). Institutionalizing a ${mins}-min "Cloud Labs Friday" block will help activate unused seats without impacting operations.`,
   ],
+  [/^Paso (\d+)\/(\d+): (.+)$/i, 'Step $1/$2: $3'],
   [
     /^Sincronizando historial completo con Google Skills API v2.*$/i,
     'Synchronizing full learning history with Google Skills API v2...',
@@ -305,6 +340,34 @@ const PATTERN_BACKEND_EN: Array<[RegExp, string | ((...args: string[]) => string
   [
     /^Sincronización completada(.*)$/i,
     'Synchronization completed$1',
+  ],
+  [
+    /^\[API Agente\] Cohorte "(.+)" desplegada \((.+)\)\.$/,
+    '[Agent API] Cohort "$1" deployed ($2).',
+  ],
+  [
+    /^\[API Agente\] Activadas (\d+) licencia\(s\) en "(.+)"\.$/,
+    '[Agent API] Activated $1 license(s) in "$2".',
+  ],
+  [
+    /^\[API Agente\] Liberadas (\d+) licencia\(s\) en "(.+)"\.$/,
+    '[Agent API] Released $1 license(s) from "$2".',
+  ],
+  [
+    /^Equipo "(.+)" creado(.*)$/,
+    'Team "$1" created$2',
+  ],
+  [
+    /^Inscritos (\d+) miembro\(s\) en "(.+)"(.*)$/,
+    'Enrolled $1 member(s) in "$2"$3',
+  ],
+  [
+    /^Activadas (\d+) licencia\(s\) en bloque para "(.+)"\.$/,
+    'Activated $1 license(s) in bulk for "$2".',
+  ],
+  [
+    /^Liberadas (\d+) licencia\(s\) en bloque en "(.+)"\.$/,
+    'Released $1 license(s) in bulk from "$2".',
   ],
 ];
 

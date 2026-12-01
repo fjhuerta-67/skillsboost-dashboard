@@ -160,27 +160,30 @@ export const ApiConnectorsDashboard: React.FC<ApiConnectorsDashboardProps> = ({
     setPlaygroundLoading(true);
     try {
       if (mode === 'rest-kpis') {
-        const res = await fetch(`/api/v1/agent/kpis?lang=${lang}`, {
-          headers: { 'x-playground-internal': 'true' },
+        const res = await fetch(`/api/admin/playground?lang=${lang}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ toolName: 'get_organization_kpis', args: {} }),
         });
         const json = await res.json();
         setPlaygroundOutput(JSON.stringify(json, null, 2));
       } else if (mode === 'mcp-tools') {
-        const res = await fetch(`/mcp?lang=${lang}`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-playground-internal': 'true',
-          },
-          body: JSON.stringify({
-            jsonrpc: '2.0',
-            id: 1,
-            method: 'tools/list',
-            params: {},
-          }),
-        });
-        const json = await res.json();
-        setPlaygroundOutput(JSON.stringify(json, null, 2));
+        const overviewRes = await fetch(`/api/admin/api-keys?lang=${lang}`);
+        const overviewJson = await overviewRes.json();
+        setPlaygroundOutput(
+          JSON.stringify(
+            {
+              jsonrpc: '2.0',
+              id: 1,
+              result: {
+                protocolVersion: '2025-03-26',
+                tools: overviewJson?.overview?.toolsCatalog || [],
+              },
+            },
+            null,
+            2
+          )
+        );
       } else {
         const res = await fetch(`/.well-known/agent.json?lang=${lang}`);
         const json = await res.json();
@@ -227,10 +230,14 @@ export const ApiConnectorsDashboard: React.FC<ApiConnectorsDashboardProps> = ({
   );
 
   const adkPythonSnippet = `from google.adk.agents import Agent
-from google.adk.tools.mcp_tool.mcp_toolset import MCPToolset, StreamableHTTPServerParams
+from google.adk.tools.mcp_tool.mcp_toolset import MCPToolset
+try:
+    from google.adk.tools.mcp_tool.mcp_session_manager import StreamableHTTPConnectionParams
+except ImportError:
+    from google.adk.tools.mcp_tool.mcp_toolset import StreamableHTTPServerParams as StreamableHTTPConnectionParams
 
 skills_tools = MCPToolset(
-    connection_params=StreamableHTTPServerParams(
+    connection_params=StreamableHTTPConnectionParams(
         url="${overview.mcpEndpointUrl}",
         headers={"Authorization": "Bearer ${apiKeyPlaceholder}"},
     )

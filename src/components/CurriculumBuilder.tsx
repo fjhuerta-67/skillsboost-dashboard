@@ -584,7 +584,9 @@ export const CurriculumBuilder: React.FC<CurriculumBuilderProps> = ({
                 min={1}
                 max={12}
                 value={weeksCount}
-                onChange={(e) => setWeeksCount(Number(e.target.value))}
+                onChange={(e) =>
+                  setWeeksCount(Math.min(12, Math.max(1, Math.round(Number(e.target.value)) || 1)))
+                }
                 className="w-full bg-white border border-[#DADCE0] rounded-xl px-3 py-2 text-xs text-[#202124] focus:outline-none focus:border-[#1A73E8] focus:ring-2 focus:ring-[#E8F0FE]"
               />
             </div>
@@ -597,7 +599,11 @@ export const CurriculumBuilder: React.FC<CurriculumBuilderProps> = ({
                 min={1}
                 max={20}
                 value={hoursPerWeek}
-                onChange={(e) => setHoursPerWeek(Number(e.target.value))}
+                onChange={(e) =>
+                  setHoursPerWeek(
+                    Math.min(20, Math.max(1, Math.round(Number(e.target.value)) || 1))
+                  )
+                }
                 className="w-full bg-white border border-[#DADCE0] rounded-xl px-3 py-2 text-xs text-[#202124] focus:outline-none focus:border-[#1A73E8] focus:ring-2 focus:ring-[#E8F0FE]"
               />
             </div>
@@ -1084,11 +1090,13 @@ export const CurriculumBuilder: React.FC<CurriculumBuilderProps> = ({
                     onChange={(e) => setPushExistingSlug(e.target.value)}
                     className="w-full bg-white border border-[#DADCE0] rounded-xl px-3 py-2 text-xs text-[#202124] focus:outline-none focus:border-[#1A73E8]"
                   >
-                    {teams.map((t) => (
-                      <option key={t.team_slug} value={t.team_slug}>
-                        {tData(t.name)} ({t.team_slug})
-                      </option>
-                    ))}
+                    {teams
+                      .filter((t) => t.team_slug !== 'organizacion-general')
+                      .map((t) => (
+                        <option key={t.team_slug} value={t.team_slug}>
+                          {tData(t.name)} ({t.team_slug})
+                        </option>
+                      ))}
                   </select>
                 </div>
               )}

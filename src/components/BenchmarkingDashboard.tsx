@@ -165,7 +165,12 @@ export const BenchmarkingDashboard: React.FC<BenchmarkingDashboardProps> = ({
             >
               <CartesianGrid strokeDasharray="3 3" stroke="#E8EAED" />
               <XAxis
-                dataKey="shortName"
+                dataKey="team_slug"
+                tickFormatter={(slug) => {
+                  const found = stats.rankings.find((r) => r.team_slug === slug);
+                  const display = tData(found?.team_name || slug);
+                  return display.length > 18 ? `${display.slice(0, 18)}…` : display;
+                }}
                 stroke="#3C4043"
                 fontSize={10}
                 angle={-20}
@@ -321,7 +326,7 @@ export const BenchmarkingDashboard: React.FC<BenchmarkingDashboardProps> = ({
                     {lab.avgActualMinutes.toLocaleString(locale)} {tr('min reales', 'actual min')}
                   </span>
                 </div>
-                <h4 className="text-xs font-semibold text-[#202124] line-clamp-2">{lab.name}</h4>
+                <h4 className="text-xs font-semibold text-[#202124] line-clamp-2">{tData(lab.name)}</h4>
                 <div className="flex items-center justify-between text-[10px] text-[#5F6368] pt-1">
                   <span>
                     {lab.attempts.toLocaleString(locale)} {tr('intentos', 'attempts')} (
